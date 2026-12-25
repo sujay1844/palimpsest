@@ -61,7 +61,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .label:hover { color: var(--gold); }
 .label[data-kind="capital"] { font-size: 18px; } .label[data-kind="city"] { font-size: 16px; }
 .label[data-kind="river"] { color: #b9dcf2; font-style: italic; } .label[data-kind="range"] { font-size: 16px; letter-spacing: .12em; color: #ead9bd; }
-@media (max-width: 760px) { .inspector { width: 100%; top: 38%; } .layers { display: none; } .search { width: calc(100% - 52px); } }
 @media (prefers-reduced-motion: reduce) { .stratum, .news { animation: none; } .inspector { transition: none; } }
 .etymology ol { list-style: none; margin: 8px 0 0; padding: 0; } .etymology li { padding: 5px 0 5px 14px; border-left: 2px solid var(--line); }
 .etymology p { margin: 0; } .etymology strong { font-size: 17px; font-weight: 600; } .ipa { color: #b9dcf2; } .how, .law, .former { color: var(--dim); font-size: 14px; } .law { padding-left: 12px; }
@@ -74,3 +73,4 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .steps .go { padding: 7px 18px; color: var(--ink); background: var(--gold); border-radius: 3px; } .steps .go:hover { color: var(--ink); background: #e6c88d; }
 .replay { position: fixed; z-index: 3; top: 142px; left: 27px; color: var(--gold); font: italic 15px/1.4 var(--serif); text-shadow: 0 1px 6px #000; } .replay:hover { text-decoration: underline; text-underline-offset: 3px; }
 .tour.open + .replay, .results:not(:empty) ~ .replay { display: none; }
+@media (max-width: 760px) { .bar { flex-wrap: wrap; row-gap: 8px; } .rail { flex-basis: 100%; order: -1; } .tour { bottom: 142px; } .inspector { width: 100%; top: 38%; bottom: 132px; } .layers { display: none; } .search { width: calc(100% - 52px); } }

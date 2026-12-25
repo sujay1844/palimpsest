@@ -15,7 +15,7 @@ bun install
 bun run dev
 ```
 
-Open <http://localhost:5199>. Any word grows its own world: `?seed=midwinter`, or type one beside the title. The same word always grows the same world. It needs WebGL 2 and takes about ten seconds to grow.
+Open <http://localhost:5199>. Any word grows its own world: `?seed=midwinter`, or type one beside the title. The same word always grows the same world. It needs WebGL 2 and takes ten to fifteen seconds to grow.
 
 ## Things to try
 

@@ -3,11 +3,15 @@ import { Grid } from "../core/grid";
 import type { Planet } from "../sim/planet";
 
 /** Every distinct buffer reachable from a value, ready to hand over instead of copy. */
-export function buffersOf(value: unknown, found = new Set<ArrayBuffer>(), seen = new Set<object>()): ArrayBuffer[] {
-  if (typeof value !== "object" || value === null || seen.has(value)) return [...found];
-  seen.add(value);
-  if (ArrayBuffer.isView(value)) { if (value.buffer instanceof ArrayBuffer) found.add(value.buffer); return [...found]; }
-  for (const part of value instanceof Map ? value.values() : Object.values(value)) buffersOf(part, found, seen);
+export function buffersOf(value: unknown): ArrayBuffer[] {
+  const found = new Set<ArrayBuffer>(), seen = new Set<object>();
+  const visit = (v: unknown): void => {
+    if (typeof v !== "object" || v === null || seen.has(v)) return;
+    seen.add(v);
+    if (ArrayBuffer.isView(v)) { if (v.buffer instanceof ArrayBuffer) found.add(v.buffer); return; }
+    for (const part of v instanceof Map ? v.values() : Object.values(v)) visit(part);
+  };
+  visit(value);
   return [...found];
 }
 
