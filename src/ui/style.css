@@ -14,7 +14,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
 .results button:hover { background: rgba(214, 178, 112, .16); }
 .results span { color: var(--dim); font-style: italic; }
 
-.inspector { top: 0; right: 0; bottom: 0; width: 372px; box-sizing: border-box; padding: 26px 26px 130px; overflow-y: auto; background: var(--panel); backdrop-filter: blur(16px); border-left: 1px solid var(--line); transform: translateX(102%); visibility: hidden; transition: transform .35s cubic-bezier(.2, .8, .2, 1), visibility .35s; }
+.inspector { top: 0; right: 0; bottom: 78px; width: 372px; box-sizing: border-box; padding: 26px 26px 40px; overflow-y: auto; background: var(--panel); backdrop-filter: blur(16px); border-left: 1px solid var(--line); transform: translateX(102%); visibility: hidden; transition: transform .35s cubic-bezier(.2, .8, .2, 1), visibility .35s; }
 .inspector.open { transform: none; visibility: visible; }
 .inspector h2 { margin: 0; padding-right: 28px; font-size: 32px; line-height: 1.12; font-weight: 500; text-wrap: balance; }
 .inspector h3 { margin: 26px 0 10px; font-size: 21px; font-weight: 500; color: var(--gold); }

@@ -2,6 +2,7 @@ import { LAST_YEAR } from "../sim/people";
 
 export type Layer = "none" | "realms" | "peoples" | "faiths";
 export type Selection = { kind: "town" | "realm" | "cause" | "river"; id: number } | null;
+/** `year` is negative before the present; anything earlier than the first settlers is deep time. */
 export interface State { year: number; playing: boolean; layer: Layer; selected: Selection }
 
 /** One source of truth for the interface; every panel redraws from it. */

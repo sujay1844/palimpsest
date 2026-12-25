@@ -13,9 +13,8 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
   const panel = h("aside.inspector"), { world } = atlas, { history, chronicle } = world;
   const visit = (cause: Cause) => {
     if (cause.cell < 0) return void view.flyTo([0.35, 0.4, 0.85], 2_600_000);
-    if (cause.year >= FIRST_YEAR) store.set({ year: cause.year });
-    const reach = cause.year < -1e6 ? 700_000 : cause.year < FIRST_YEAR ? 90_000 : 14_000;
-    void view.flyTo(atlas.position(cause.cell), reach, 0, -0.9);
+    void view.flyTo(atlas.position(cause.cell), cause.year < -1e6 ? 1_500_000 : cause.year < FIRST_YEAR ? 90_000 : 14_000, 0, cause.year < -1e6 ? -Math.PI / 2 : -0.9);
+    store.set({ playing: false, year: cause.year >= FIRST_YEAR || cause.year < -1e6 ? cause.year : FIRST_YEAR });
   };
 
   const town = (t: Settlement, year: number) => {
@@ -32,7 +31,7 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
         ...(past.length > 0 ? fact("Built", h("span", {}, ...past.map((m) => h("button.link", { onclick: () => store.set({ selected: { kind: "cause", id: m.cause } }) }, m.name)))) : []),
         ...(t.burned.some((y) => y <= year) ? fact("Burned", t.burned.filter((y) => y <= year).map(ago).join(", ")) : [])),
       h("button.visit", { onclick: () => void view.flyTo(t.site, 900, 0.4, -0.45) }, "Walk its streets"),
-      etymology(t, year), whyPanel(world, t.cause, visit),
+      etymology(t, year),
     ];
   };
 
@@ -43,20 +42,21 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
       h("header", {}, h("h2", {}, r.name), h("p.status", {}, towns.length > 0 ? `${towns.length} towns, ${count(towns.reduce((s, t) => s + t.population[turn]!, 0))} people` : year < r.founded ? "not yet founded" : "no more than a memory")),
       h("dl", {}, ...fact("Rose", ago(r.founded)), ...(r.ended !== null ? fact("Fell", ago(r.ended)) : [])),
       h("div.towns", {}, ...largest.map((t) => h("button.link", { onclick: () => { store.set({ selected: { kind: "town", id: t.id } }); void view.flyTo(t.site, 14_000, 0, -0.9); } }, `${atlas.name(t, year)}, ${count(t.population[turn]!)}`))),
-      whyPanel(world, r.cause, visit),
     ];
   };
 
+  const event = ({ title, year }: Cause) => [h("header", {}, h("h2", {}, title), h("p.status", {}, ago(year)))];
+  const facts = h("div.facts"), reasons = h("div.reasons");
+  panel.append(h("button.close", { onclick: () => store.set({ selected: null }), title: "Close" }, "×"), facts, reasons);
   store.subscribe(({ selected, year }, before) => {
-    if (selected === before.selected && year === before.year && panel.childElementCount > 0) return;
     panel.classList.toggle("open", selected !== null);
-    if (!selected) return panel.replaceChildren();
-    const moved = selected !== before.selected, scroll = panel.scrollTop;
-    if (!moved && selected.kind === "cause") return;
-    const body = selected.kind === "town" ? town(atlas.town(selected.id), year) : selected.kind === "realm" ? realm(selected.id, year)
-      : [h("header", {}, h("h2", {}, chronicle.all[selected.id]!.title), h("p.status", {}, ago(chronicle.all[selected.id]!.year))), whyPanel(world, selected.id, visit)];
-    panel.replaceChildren(h("button.close", { onclick: () => store.set({ selected: null }), title: "Close" }, "×"), ...body.filter((b): b is HTMLElement => b !== null));
-    panel.scrollTop = moved ? 0 : scroll;
+    if (!selected || (selected === before.selected && year === before.year && facts.childElementCount > 0)) return;
+    const { kind, id } = selected;
+    facts.replaceChildren(...(kind === "town" ? town(atlas.town(id), year) : kind === "realm" ? realm(id, year) : event(chronicle.all[id]!)).filter((b): b is HTMLElement => b !== null));
+    if (selected === before.selected) return;
+    // The reasons never change with the year, so they keep their place while time moves.
+    reasons.replaceChildren(whyPanel(world, kind === "town" ? atlas.town(id).cause : kind === "realm" ? history.polities[id]!.cause : id, visit));
+    panel.scrollTop = 0;
   });
   return panel;
 }

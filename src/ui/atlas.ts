@@ -1,4 +1,5 @@
 import { nameAt, turnOf, type Settlement, type World } from "../sim/people";
+import { landward } from "../render/genesis";
 import type { Layer } from "./store";
 import type { Vec3 } from "./view";
 
@@ -35,6 +36,9 @@ export class Atlas {
   name(t: Settlement, year: number): string { return nameAt(t.names, year)!.text; }
   population(t: Settlement, year: number): number { return t.population[turnOf(year)]!; }
   position(cell: number): Vec3 { const p = this.world.grid.pos; return [p[cell * 3]!, p[cell * 3 + 1]!, p[cell * 3 + 2]!]; }
+
+  /** Where to look from to see the side of the planet with the most land. */
+  landward(): Vec3 { return landward(this.world.grid.pos, this.world.terrain.elevation); }
 
   /** The town whose land a cell belongs to in a given year. */
   townOf(cell: number, year: number): Settlement | undefined {
