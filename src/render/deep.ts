@@ -3,7 +3,7 @@ import { neighbours, type Tectonics } from "../sim/tectonics";
 import type { View } from "./index";
 import { DEEP_FRAG, DEEP_VERT } from "./shaders/deep";
 
-const FADE_SECONDS = 0.9;
+const FADE_SECONDS = 0.9, LOWEST = 250_000;
 
 /** The planet as it was while its continents drifted, drawn over the finished one whenever the clock runs that far back. */
 export function createDeep(view: View, { grid, frames }: Pick<Tectonics, "grid" | "frames">) {
@@ -35,10 +35,11 @@ export function createDeep(view: View, { grid, frames }: Pick<Tectonics, "grid" 
   };
   const remove = view.addLayer({
     object: globe,
-    update({ seconds }) {
-      const dt = seconds - (then ?? seconds), step = dt / FADE_SECONDS, now = own.uShown.value;
+    update({ seconds, altitude }) {
+      // The grid is too coarse to see up close, so the old globe waits until the camera has climbed.
+      const dt = seconds - (then ?? seconds), step = dt / FADE_SECONDS, now = own.uShown.value, goal = altitude > LOWEST ? wanted : 0;
       then = seconds;
-      own.uShown.value = now < wanted ? Math.min(wanted, now + step) : Math.max(wanted, now - step);
+      own.uShown.value = now < goal ? Math.min(goal, now + step) : Math.max(goal, now - step);
       globe.visible = own.uShown.value > 0;
     },
     dispose() { geometry.dispose(); globe.material.dispose(); },

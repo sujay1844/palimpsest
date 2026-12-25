@@ -5,5 +5,5 @@
     "strict": true, "noUnusedLocals": true, "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true, "noEmit": true, "types": ["bun", "vite/client"]
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "film"]
 }

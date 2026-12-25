@@ -48,4 +48,14 @@ Everything is made from the seed by code. There are no image, model or data file
 | `src/ui` | Timeline, search, inspector, “Why?”, labels, the tour |
 | `src/worker` | The world, the ground and the towns are all built off the main thread |
 
+## The film
+
+`film/` makes the demo video from the running app. It stops the clock, draws each frame when everything in view has loaded, and photographs it, so the film is smoother and sharper than live play. History also runs faster than it does live. The score is computed too, and each headline rings a note in it. It needs Chrome, ffmpeg and Python with numpy.
+
+```bash
+bunx vite --port 5201 --strictPort
+bun film/record.ts seed          # once for each shot listed in film/cut.ts
+bun film/cut.ts                  # writes film/palimpsest.mp4
+```
+
 `bun test` runs the checks and `bun run build` makes a static site in `dist`. `scripts/` prints maps and tables of the simulation without a browser.

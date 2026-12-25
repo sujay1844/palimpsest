@@ -80,7 +80,7 @@ export function composeTour(atlas: Atlas): Stop[] {
       at: site, distance: 3200, pitch: -0.5, year: town.founded, until: LAST_YEAR,
     },
     ...(realm ? [{
-      title: `${history.polities[realm.id]!.name} at its widest`, text: `${count(-realm.year)} years ago one realm ruled ${count(realm.towns.length)} towns, and ${atlas.name(town, realm.year)} was among them.`,
+      title: `${history.polities[realm.id]!.name} at its widest`, text: `${realm.year === LAST_YEAR ? "Today one realm rules" : `${count(-realm.year)} years ago one realm ruled`} ${count(realm.towns.length)} towns, and ${atlas.name(town, realm.year)} ${realm.year === LAST_YEAR ? "is" : "was"} among them.`,
       at: centre(realm.towns), distance: 1.3e6, pitch: DOWN, year: Math.max(FIRST_YEAR, history.polities[realm.id]!.founded), until: realm.year, layer: "realms",
     } satisfies Stop] : []),
     ...(lost && ruin ? [{
