@@ -206,7 +206,7 @@ export class Rig {
 
   private steer(dt: number): void {
     const held = (...codes: string[]) => (codes.some((c) => this.keys.has(c)) ? 1 : 0), { forward, right } = this.axes(), up = this.pose.at;
-    const ahead = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown"), across = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft"), lift = held("KeyE", "Space") - held("KeyQ", "KeyC");
+    const ahead = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown"), across = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft"), lift = held("KeyE") - held("KeyQ", "KeyC");
     const fast = held("ShiftLeft", "ShiftRight"), level = cross(up, right), going = this.walking || this.pose.pitch < -1.1 ? level : forward;
     const pace = this.walking ? (fast ? RUN : WALK) : Math.min(Math.max(3, this.aboveGround), 1.5e6) * (fast ? 2.4 : 0.7);
     const wish = along(along(times(going, ahead), right, across), up, this.walking ? 0 : lift), l = length(wish);

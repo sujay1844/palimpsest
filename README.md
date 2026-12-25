@@ -1,0 +1,50 @@
+# Palimpsest
+
+A living planet in the browser, grown from one word. Continents drift, mountains rise and wear down, rivers find the sea, and people spread, talk, trade, build and burn for six thousand years. Then you can fly from orbit to street level and ask any place **why**.
+
+![Realms from orbit, with the reasons beneath one town](docs/1.jpg)
+
+| | | |
+|---|---|---|
+| ![Continents drifting, plate seams glowing](docs/2.jpg) | ![A city by night](docs/3.jpg) | ![A port among its fields](docs/4.jpg) |
+
+## Run it
+
+```bash
+bun install
+bun run dev
+```
+
+Open <http://localhost:5199>. Any word grows its own world: `?seed=midwinter`, or type one beside the title. The same word always grows the same world. It needs WebGL 2 and takes about ten seconds to grow.
+
+## Things to try
+
+- **Take the tour.** It picks the city with the richest story in this world and tells it from the first crust to tonight's lamps.
+- **Click a town and read down its “Why?”.** Every entry rests on the one below it, down to the birth of the planet. Click an entry to go there, and to that year.
+- **Press play** (space) and watch 250 million years of drift, then 6,000 years of realms.
+- **Read a name.** Each town's name has a meaning, a language and a history of sound changes.
+- **Drag the hour and season dials.** Snow comes down from the poles, and lamps come on.
+- **Press G near the ground** to walk.
+
+| | |
+|---|---|
+| Drag | Spin the globe from afar, look around near the ground |
+| Scroll | Fly up and down |
+| W A S D, Q E | Fly or walk, sink or rise (Shift to hurry) |
+| G | Walk or fly |
+| Space | Play or pause history |
+
+## How it works
+
+Everything is made from the seed by code. There are no image, model or data files, and the only library is three.js.
+
+| | |
+|---|---|
+| `src/core` | Random numbers, noise, the geodesic grid, and the `Chronicle`: an append-only record in which every event must cite earlier ones, so “why?” always ends |
+| `src/sim` | Plates, erosion, climate, rivers, languages with sound laws, then history in ten-year turns |
+| `src/render` | Terrain patches from orbit to pebble, air, clouds, plants, shadows, the drifting globe |
+| `src/city` | Town plans on real ground along real roads, buildings by climate, people, smoke, ships |
+| `src/ui` | Timeline, search, inspector, “Why?”, labels, the tour |
+| `src/worker` | The world, the ground and the towns are all built off the main thread |
+
+`bun test` runs the checks and `bun run build` makes a static site in `dist`. `scripts/` prints maps and tables of the simulation without a browser.

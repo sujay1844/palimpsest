@@ -22,7 +22,8 @@ export interface Stop {
 }
 
 const DOWN = -Math.PI / 2, ORBIT = 1.6e6, SWEEP_SECONDS = 11, TURN_RATE = 0.022;
-const SCENES = new Set<Cause["kind"]>(["rift", "collision", "range", "river", "climate"]);
+/** Kinds of cause worth a stop of their own, and what to call them afterwards. */
+const MAKERS: Partial<Record<Cause["kind"], string>> = { rift: "a rift", collision: "a collision", range: "the mountains", river: "a river", climate: "the rains" };
 
 const BLEAK = new Set<Biome>(["ice", "tundra", "boreal", "alpine", "desert", "cold desert"]);
 
@@ -56,12 +57,12 @@ const centre = (towns: Settlement[]): Vec3 => {
 export function composeTour(atlas: Atlas): Stop[] {
   const { chronicle, history, tectonics: { frames } } = atlas.world, town = hero(atlas), { site } = town;
   const chain = chronicle.why(town.cause).reverse(), first = town.names[0]!, last = town.names[town.names.length - 1]!, dawn = frames[0]!.year;
-  const scenes = chain.filter((c) => SCENES.has(c.kind)), deep = scenes.filter((c) => c.year < -1e6), late = scenes.filter((c) => c.year >= -1e6);
+  const scenes = chain.filter((c) => c.kind in MAKERS), deep = scenes.filter((c) => c.year < -1e6), late = scenes.filter((c) => c.year >= -1e6);
   // A collision and the mountains it raised are one moment.
   const moments = [...new Set(deep.map((c) => c.year))].map((year) => deep.filter((c) => c.year === year));
   const lost = history.settlements.filter((t) => t.ended !== null && t.ended - t.founded > 300).sort((a, b) => peak(b) - peak(a))[0];
   const ruin = lost && chronicle.all.find((c) => c.kind === "ruin" && c.cell === lost.cell && Math.abs(c.year - lost.ended!) <= YEARS_PER_TURN);
-  const realm = widest(atlas, town), alive = history.settlements.filter((t) => atlas.population(t, LAST_YEAR) > 0);
+  const makers = [...new Set(scenes.map((c) => MAKERS[c.kind]!))], realm = widest(atlas, town), alive = history.settlements.filter((t) => atlas.population(t, LAST_YEAR) > 0);
 
   return [
     { title: "Before anything had a name", text: `This is the story of one city, told from the beginning. ${chain[0]!.text}`, at: atlas.landward(), distance: 2.6e6, pitch: DOWN, year: dawn },
@@ -83,7 +84,7 @@ export function composeTour(atlas: Atlas): Stop[] {
     ...(lost && ruin ? [{
       title: ruin.title, text: `${atlas.name(lost, lost.ended!)} once held ${count(peak(lost))} people. ${ruin.text}`, at: lost.site, distance: 1500, pitch: -0.45, year: lost.ended! - 60, until: LAST_YEAR,
     } satisfies Stop] : []),
-    { title: `${last.text}, tonight`, text: "The lamps are lit in every street the rift, the river and the first settlers made possible.", at: site, distance: 420, pitch: -0.24, year: LAST_YEAR, hours: [17.2, 20.4] },
+    { title: `${last.text}, tonight`, text: `The lamps are lit in streets that ${makers.join(", ")} and the first settlers made possible.`, at: site, distance: 420, pitch: -0.24, year: LAST_YEAR, hours: [17.2, 20.4] },
     { title: "Everything here has a reason", text: `${count(alive.length)} towns are lit tonight, and ${count(chronicle.all.length)} causes lie beneath them. Click any place, then read down its “Why?” until you reach the birth of the planet.`, at: site, distance: 2.1e6, pitch: DOWN, year: LAST_YEAR, hours: [21.5, 21.5] },
   ];
 }
