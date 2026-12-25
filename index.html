@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Palimpsest</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #020308; color: #d9dde6; font: 15px/1.5 Georgia, "Times New Roman", serif; }
+      #planet { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+      #genesis { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; background: #020308; transition: opacity 0.9s ease; z-index: 10; }
+      #genesis.gone { opacity: 0; pointer-events: none; }
+      #genesis canvas { width: min(440px, 60vmin); height: min(440px, 60vmin); filter: drop-shadow(0 0 34px #2a5a9c44); }
+      #genesis p { margin: 0; min-height: 1.5em; }
+      #genesis .year { margin-top: 22px; color: #8c95a8; font-size: 13px; letter-spacing: 0.04em; }
+      #genesis .stage { margin: 2px 0 14px; font-size: 19px; }
+      #genesis .bar { width: 240px; height: 2px; background: #1b2233; }
+      #genesis .bar i { display: block; height: 100%; width: 0; background: #b9c8e6; transition: width 0.35s ease; }
+    </style>
+  </head>
+  <body>
+    <canvas id="planet" tabindex="0"></canvas>
+    <div id="ui"></div>
+    <div id="genesis"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
