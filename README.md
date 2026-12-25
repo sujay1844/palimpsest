@@ -2,6 +2,8 @@
 
 A living planet in the browser, grown from one word. Continents drift, mountains rise and wear down, rivers find the sea, and people spread, talk, trade, build and burn for six thousand years. Then you can fly from orbit to street level and ask any place **why**.
 
+https://github.com/user-attachments/assets/1d7c9351-f4ed-45cc-b415-effe9f9e23eb
+
 ![Realms from orbit, with the reasons beneath one town](docs/1.jpg)
 
 | | |
