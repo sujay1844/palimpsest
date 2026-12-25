@@ -7,7 +7,7 @@ export interface Street { points: [number, number][]; width: number; year: numbe
 export type BuildingKind = "hut" | "house" | "tenement" | "hall" | "warehouse";
 /** Coordinates are metres east (x) and north (y) of the town's site. `angle` turns the building's front, counter-clockwise from east. */
 export interface Building { x: number; y: number; angle: number; width: number; depth: number; height: number; year: number; /** Year it was cleared to build something better. */ cleared?: number; kind: BuildingKind; shade: number }
-/** `breaks` are the points that stand in water, where the wall stops. */
+/** `breaks` are the points in water or far from any house, where the wall stops. */
 export interface Wall { points: [number, number][]; gates: number[]; breaks: number[]; year: number }
 export interface Monument { x: number; y: number; angle: number; size: number; year: number; kind: Settlement["monuments"][number]["kind"]; name: string; cause: number }
 export interface Bridge { from: [number, number]; to: [number, number]; width: number; year: number }
@@ -86,7 +86,7 @@ export function planTown(town: Settlement, roads: Road[], site: Site, seed: stri
   const harbour = findHarbour(town, site, radius);
   const buildings = placeBuildings(town, rng.fork("buildings"), streets, site, taken, yearAt, harbour, radius);
   const last = buildings[buildings.length - 1], edge = last ? Math.hypot(last.x, last.y) : 0;
-  return { radius, streets: streets.filter((s) => s.year < Infinity && (s.width === MAIN || Math.hypot(...s.points[0]!) < edge)), bridges: bridges.filter((b) => b.year < Infinity), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, headings.length, site) };
+  return { radius, streets: streets.filter((s) => s.year < Infinity && (s.width === MAIN || Math.hypot(...s.points[0]!) < edge)), bridges: bridges.filter((b) => b.year < Infinity), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, buildings, headings.length, site) };
 }
 
 /** The far bank straight ahead, if the water is narrow enough to bridge. */
@@ -171,7 +171,7 @@ function placeBuildings(
 }
 
 /** Each wall rings the town as large as it was when the wall went up, with a gate wherever a main road crosses it. */
-function raiseWalls(town: Settlement, rng: Rng, streets: Street[], mains: number, site: Site): Wall[] {
+function raiseWalls(town: Settlement, rng: Rng, streets: Street[], buildings: Building[], mains: number, site: Site): Wall[] {
   const wobble = new Noise(rng), walls: Wall[] = [];
   for (const year of town.walls) {
     const r = radiusFor(town.population[turnOf(year)]!) * 1.04 + 10, before = walls[walls.length - 1];
@@ -186,7 +186,8 @@ function raiseWalls(town: Settlement, rng: Rng, streets: Street[], mains: number
       if (!out) return [];
       return [Math.round(((Math.atan2(out[1], out[0]) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * count) % count];
     });
-    const breaks = points.flatMap(([x, y], i) => (site.wet(x, y) ? [i] : []));
+    const guards = ([x, y]: [number, number]) => buildings.some((b) => b.year <= year + 150 && Math.hypot(b.x - x, b.y - y) < Math.max(140, r * 0.3));
+    const breaks = points.flatMap((p, i) => (site.wet(...p) || !guards(p) ? [i] : []));
     if (breaks.length < count) walls.push({ points, gates, breaks, year });
   }
   return walls;

@@ -17,7 +17,7 @@ export function search(atlas: Atlas, store: Store, view: View): HTMLElement {
   ].sort((a, b) => b.weight - a.weight);
   const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), keys = entries.map((e) => plain(e.text));
   const input = h("input", { type: "search", placeholder: "Find a town, realm, river or event" }), results = h("div.results");
-  const go = (e: Entry) => { store.set({ selected: e.select }); void view.flyTo(e.at, e.altitude, 0, -1); results.replaceChildren(); input.blur(); };
+  const go = (e: Entry) => { store.set({ selected: e.select }); void view.approach(e.at, e.altitude, 0, e.altitude > 3e5 ? -Math.PI / 2 : -0.8); results.replaceChildren(); input.blur(); };
   let shown: Entry[] = [];
   input.oninput = () => {
     const q = plain(input.value.trim());

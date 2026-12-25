@@ -6,7 +6,7 @@ import type { Settlement } from "../sim/people";
 import type { Planet } from "../sim/planet";
 import { Crew } from "../worker/crew";
 import { paintAir, Painter, pass, target, type Uniforms } from "./atmosphere";
-import { Rig, type Pose } from "./camera";
+import { naturalPitch, Rig, type Pose } from "./camera";
 import { Weather } from "./clouds";
 import { landward } from "./genesis";
 import { MAP, VOLUME, type FaceMaps } from "./maps";
@@ -78,7 +78,7 @@ export async function createView(canvas: HTMLCanvasElement, planet: Planet, reli
 
   const rig = new Rig(canvas, relief, (x, y) => pick(x, y)), { camera } = rig, frustum = new Frustum(), projection = new Matrix4();
   const frames = new Set<(dt: number) => void>(), layers = new Set<Layer>(), anchors = new Map<Object3D, { spot: Vec }>();
-  let wrapped: Vec = [0, 0, 0], hours = 12, season = 0.25, seconds = 0, sharpness = 1, pace = 16, wait = 0, patience = 600, last = 0, raf = 0, width = 0, height = 0, pixelsPerRadian = 1, info: CameraInfo;
+  let wrapped: Vec = [0, 0, 0], hours = 12, season = 0, seconds = 0, sharpness = 1, pace = 16, wait = 0, patience = 600, last = 0, raf = 0, width = 0, height = 0, pixelsPerRadian = 1, info: CameraInfo;
 
   function resize(): void {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio) * sharpness;
@@ -218,6 +218,7 @@ export async function createView(canvas: HTMLCanvasElement, planet: Planet, reli
     /** Sets the clock so that it is this hour at a place. */
     setLocalTime(h: number, p: ArrayLike<number> = rig.pose.at) { view.setTime(h - (Math.atan2(p[0]!, p[2]!) / (2 * Math.PI)) * 24); },
     get time() { return hours; },
+    get localTime() { const [x, , z] = rig.pose.at; return (((hours + (Math.atan2(x, z) / (2 * Math.PI)) * 24) % 24) + 24) % 24; },
     /** A share of the year: 0 is the northern spring equinox and 0.25 midsummer. */
     setSeason(s: number) { season = s - Math.floor(s); },
     flyTo: (p: ArrayLike<number>, altitude: number, heading?: number, pitch?: number) => rig.flyTo(p, altitude, heading, pitch),
@@ -228,6 +229,11 @@ export async function createView(canvas: HTMLCanvasElement, planet: Planet, reli
       const eye = along(along(spot, along(times(north, Math.cos(heading)), east, Math.sin(heading)), -back), p, -Math.sin(pitch) * distance), l = length(eye);
       return { at: times(eye, 1 / l), altitude: l - RADIUS, heading, pitch };
     },
+    approach(p: ArrayLike<number>, distance: number, heading = 0, pitch = naturalPitch(distance)) {
+      const { at, altitude } = view.vantage(p, distance, heading, pitch);
+      return rig.flyTo(at, altitude - relief.surfaceAt(...at), heading, pitch);
+    },
+    hover(p: ArrayLike<number>, distance: number, heading: number, pitch: number) { rig.jump(view.vantage(p, distance, heading, pitch)); },
     walk(on: boolean) { rig.setWalking(on); },
     /** Lays one RGBA colour per grid cell over the land, fading out near the ground; null takes it away. */
     setOverlay(colours: Uint8Array | null, opacity = 0.7) { overlay.set(colours, opacity); },

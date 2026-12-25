@@ -29,6 +29,10 @@ export function timeline(atlas: Atlas, store: Store, view: View): HTMLElement {
   const track = h("canvas.track"), when = h("output.when"), play = h("button.play", { title: "Play history (space)" }), feed = h("div.feed");
   const layers = h("div.layers", {}, ...LAYERS.map(([id, label]) => { const b = h("button", { onclick: () => store.set({ layer: id }) }, label); b.dataset.layer = id; return b; }));
 
+  const hour = h("input", { type: "range", min: "0", max: "24", step: "0.1", oninput: () => store.set({ hour: Number(hour.value) }) });
+  const season = h("input", { type: "range", min: "-0.25", max: "0.75", step: "0.01", oninput: () => store.set({ season: Number(season.value) }) });
+  const dials = h("div.dials", {}, h("label", {}, "Hour", hour), h("label", {}, "Season", season));
+
   const draw = () => {
     const W = track.clientWidth, H = track.clientHeight, g = track.getContext("2d")!, x = (year: number) => shareOf(year) * W;
     track.width = W * devicePixelRatio; track.height = H * devicePixelRatio;
@@ -57,7 +61,7 @@ export function timeline(atlas: Atlas, store: Store, view: View): HTMLElement {
   const announce = (from: number, to: number) => {
     const fresh = headlines.filter((c) => c.year > from && c.year <= to).sort((a, b) => LOUD[b.kind]! - LOUD[a.kind]!).slice(0, 2);
     for (const c of fresh) {
-      const item = h("button.news", { onclick: () => { store.set({ playing: false, selected: { kind: "cause", id: c.id } }); if (c.cell >= 0) void view.flyTo(atlas.position(c.cell), 60_000, 0, -1); } }, h("span", {}, ago(c.year)), c.title);
+      const item = h("button.news", { onclick: () => { store.set({ playing: false, selected: { kind: "cause", id: c.id } }); if (c.cell >= 0) void view.approach(atlas.position(c.cell), 60_000, 0, -1); } }, h("span", {}, ago(c.year)), c.title);
       feed.prepend(item);
       setTimeout(() => item.remove(), 9000);
     }
@@ -78,6 +82,8 @@ export function timeline(atlas: Atlas, store: Store, view: View): HTMLElement {
   });
   store.subscribe((now, before) => {
     when.textContent = ago(now.year);
+    if (now.hour !== before.hour || now === before) hour.value = String(now.hour);
+    if (now.season !== before.season || now === before) { season.value = String(now.season); view.setSeason(now.season); }
     head.style.left = `${shareOf(now.year) * 100}%`;
     if (now.year < FIRST_YEAR && before.year >= FIRST_YEAR && view.altitude < ORBIT) void view.flyTo(atlas.landward(), ORBIT * 1.5, 0, -Math.PI / 2);
     play.textContent = now.playing ? "❚❚" : "▶";
@@ -86,5 +92,5 @@ export function timeline(atlas: Atlas, store: Store, view: View): HTMLElement {
     if (now.layer !== before.layer || now.year !== before.year || now === before) view.setOverlay(now.year < FIRST_YEAR ? null : atlas.colours(now.layer, now.year), 0.55);
   });
   requestAnimationFrame(draw);
-  return h("footer.timeline", {}, feed, h("div.bar", {}, play, when, rail, layers));
+  return h("footer.timeline", {}, feed, h("div.bar", {}, play, when, rail, dials, layers));
 }

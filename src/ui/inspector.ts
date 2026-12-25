@@ -13,7 +13,7 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
   const panel = h("aside.inspector"), { world } = atlas, { history, chronicle } = world;
   const visit = (cause: Cause) => {
     if (cause.cell < 0) return void view.flyTo([0.35, 0.4, 0.85], 2_600_000);
-    void view.flyTo(atlas.position(cause.cell), cause.year < -1e6 ? 1_500_000 : cause.year < FIRST_YEAR ? 90_000 : 14_000, 0, cause.year < -1e6 ? -Math.PI / 2 : -0.9);
+    void view.approach(atlas.position(cause.cell), cause.year < -1e6 ? 1_500_000 : cause.year < FIRST_YEAR ? 90_000 : 14_000, 0, cause.year < -1e6 ? -Math.PI / 2 : -0.9);
     store.set({ playing: false, year: cause.year >= FIRST_YEAR || cause.year < -1e6 ? cause.year : FIRST_YEAR });
   };
 
@@ -30,7 +30,7 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
         ...(people ? fact("Home of", `the ${people.name}`) : []), ...(alive ? fact("Prays to", faith?.name ?? "the old local gods") : []),
         ...(past.length > 0 ? fact("Built", h("span", {}, ...past.map((m) => h("button.link", { onclick: () => store.set({ selected: { kind: "cause", id: m.cause } }) }, m.name)))) : []),
         ...(t.burned.some((y) => y <= year) ? fact("Burned", t.burned.filter((y) => y <= year).map(ago).join(", ")) : [])),
-      h("button.visit", { onclick: () => void view.flyTo(t.site, 900, 0.4, -0.45) }, "Walk its streets"),
+      h("button.visit", { onclick: () => void view.approach(t.site, 420, 0.4, -0.3) }, "Walk its streets"),
       etymology(t, year),
     ];
   };
@@ -41,7 +41,7 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
     return [
       h("header", {}, h("h2", {}, r.name), h("p.status", {}, towns.length > 0 ? `${towns.length} towns, ${count(towns.reduce((s, t) => s + t.population[turn]!, 0))} people` : year < r.founded ? "not yet founded" : "no more than a memory")),
       h("dl", {}, ...fact("Rose", ago(r.founded)), ...(r.ended !== null ? fact("Fell", ago(r.ended)) : [])),
-      h("div.towns", {}, ...largest.map((t) => h("button.link", { onclick: () => { store.set({ selected: { kind: "town", id: t.id } }); void view.flyTo(t.site, 14_000, 0, -0.9); } }, `${atlas.name(t, year)}, ${count(t.population[turn]!)}`))),
+      h("div.towns", {}, ...largest.map((t) => h("button.link", { onclick: () => { store.set({ selected: { kind: "town", id: t.id } }); void view.approach(t.site, 14_000, 0, -0.9); } }, `${atlas.name(t, year)}, ${count(t.population[turn]!)}`))),
     ];
   };
 
