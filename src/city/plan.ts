@@ -1,0 +1,203 @@
+import { Noise } from "../core/noise";
+import { Rng } from "../core/rng";
+import { FIRST_YEAR, turnOf, YEARS_PER_TURN, type Settlement } from "../sim/people";
+
+export interface Street { points: [number, number][]; width: number; year: number }
+export type BuildingKind = "hut" | "house" | "tenement" | "hall" | "warehouse";
+/** Coordinates are metres east (x) and north (y) of the town's site. `angle` turns the building's front, counter-clockwise from east. */
+export interface Building { x: number; y: number; angle: number; width: number; depth: number; height: number; year: number; kind: BuildingKind; shade: number }
+export interface Wall { points: [number, number][]; gates: number[]; year: number }
+export interface Monument { x: number; y: number; angle: number; size: number; year: number; kind: Settlement["monuments"][number]["kind"]; name: string; cause: number }
+export interface Bridge { from: [number, number]; to: [number, number]; width: number; year: number }
+export interface TownPlan { radius: number; streets: Street[]; bridges: Bridge[]; buildings: Building[]; walls: Wall[]; monuments: Monument[]; harbour: [number, number] | null }
+
+/** The ground a town is laid out on. */
+export interface Site { wet(x: number, y: number): boolean; slope(x: number, y: number): number }
+
+const MAX_BUILDINGS = 14_000, STEP = 14, CORE = 26;
+
+/** Radius in metres that a population fills; big cities are packed more tightly than villages. */
+export const radiusFor = (population: number) => Math.sqrt(population / (0.0042 + 0.0011 * Math.log10(Math.max(10, population))) / Math.PI);
+
+/** Lays out everything a town ever built. Filter by year to see it at any moment of its life. */
+export function planTown(town: Settlement, roads: number[], site: Site, seed: string): TownPlan {
+  const rng = new Rng(`${seed}/town${town.id}`), bend = new Noise(rng.fork("bend"));
+  const reached = growth(town), peak = Math.max(...town.population), radius = radiusFor(peak);
+  const yearAt = (r: number) => reached.find((g) => g.radius >= r)?.year ?? Infinity;
+  const depth = 3 + Math.max(0, Math.round(Math.log2(radius / 350))), streets: Street[] = [], bridges: Bridge[] = [], taken = new Buckets(40);
+
+  const headings = roads.length > 0 ? spread(roads) : [rng.range(0, Math.PI)];
+  if (headings.length === 1) headings.push(headings[0]! + Math.PI + rng.range(-0.3, 0.3));
+  interface Seed { x: number; y: number; heading: number; width: number; rank: number; from: number }
+  const queue: Seed[] = headings.map((heading) => ({ x: Math.cos(heading) * CORE, y: Math.sin(heading) * CORE, heading, width: 9, rank: 0, from: -1 }));
+  while (queue.length > 0) {
+    queue.sort((a, b) => b.rank * 160 + Math.hypot(b.x, b.y) - (a.rank * 160 + Math.hypot(a.x, a.y)));
+    const s = queue.pop()!, points: [number, number][] = [[s.x, s.y]], id = streets.length;
+    let { x, y, heading } = s, joined = false;
+    const limit = s.rank === 0 ? radius * 1.12 : s.rank === 1 ? 190 + radius * 0.35 : 170;
+    for (let run = 0; run < limit && !joined; run += STEP) {
+      heading += 0.16 * bend.at(x / 130, y / 130, s.rank * 7.7);
+      let nx = x + Math.cos(heading) * STEP, ny = y + Math.sin(heading) * STEP;
+      if (s.rank < 2 && site.wet(nx, ny)) {
+        const far = opposite(site, x, y, heading);
+        if (!far || bridges.some((b) => Math.hypot(b.from[0] - x, b.from[1] - y) < 160 || Math.hypot(b.to[0] - x, b.to[1] - y) < 160)) break;
+        bridges.push({ from: [x, y], to: far, width: s.width, year: yearAt(Math.hypot(...far)) });
+        [nx, ny] = far;
+      }
+      if (Math.hypot(nx, ny) > radius * 1.1 || site.wet(nx, ny) || (s.rank > 0 && site.slope(nx, ny) > 0.5)) break;
+      const hit = taken.near(nx, ny, s.rank === 0 ? 5 : 17, (e) => e.id !== id && !(e.id === s.from && run < 45));
+      x = hit ? hit.x : nx; y = hit ? hit.y : ny; joined = !!hit;
+      points.push([x, y]);
+    }
+    if (points.length < 3) continue;
+    points.forEach(([px, py]) => taken.add({ x: px, y: py, id, r: s.width / 2 }));
+    streets.push({ points, width: s.width, year: yearAt(Math.hypot(s.x, s.y)) });
+    if (s.rank >= depth) continue;
+    let next = rng.range(35, 70);
+    for (let i = 1, run = 0; i < points.length - 1; i++) {
+      run += STEP;
+      if (run < next || bridges.some((b) => b.from[0] === points[i]![0] && b.from[1] === points[i]![1])) continue;
+      next = run + rng.range(44, 84);
+      const [px, py] = points[i]!, [qx, qy] = points[i + 1]!, along = Math.atan2(qy - py, qx - px);
+      for (const side of [-1, 1]) if (rng.chance(0.93)) queue.push({
+        x: px, y: py, heading: along + side * (Math.PI / 2 + rng.range(-0.16, 0.16)), width: s.rank === 0 ? 6 : 4.5, rank: s.rank + 1, from: id });
+    }
+  }
+
+  const monuments = placeMonuments(town, rng.fork("monuments"), site, taken, reached);
+  const harbour = findHarbour(town, site, radius);
+  const buildings = placeBuildings(town, rng.fork("buildings"), streets, site, taken, yearAt, harbour);
+  return { radius, streets, bridges, buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, headings.length, site) };
+}
+
+/** The far bank straight ahead, if the water is narrow enough to bridge. */
+function opposite(site: Site, x: number, y: number, heading: number): [number, number] | null {
+  for (let d = STEP * 2; d < 190; d += 6) {
+    const p: [number, number] = [x + Math.cos(heading) * d, y + Math.sin(heading) * d];
+    if (!site.wet(...p)) return p;
+  }
+  return null;
+}
+
+/** The first year in which each successively larger radius was reached. */
+function growth(town: Settlement): { year: number; radius: number }[] {
+  const steps: { year: number; radius: number }[] = [];
+  let widest = 0;
+  for (let t = turnOf(town.founded); t < town.population.length; t++) {
+    const r = radiusFor(town.population[t]!);
+    if (r <= widest) continue;
+    widest = r;
+    steps.push({ year: FIRST_YEAR + t * YEARS_PER_TURN, radius: r });
+  }
+  return steps;
+}
+
+/** Drops road headings that would leave town almost side by side. */
+function spread(roads: number[]): number[] {
+  const kept: number[] = [];
+  for (const a of roads) if (kept.every((b) => Math.cos(a - b) < 0.8)) kept.push(a);
+  return kept;
+}
+
+function placeMonuments(town: Settlement, rng: Rng, site: Site, taken: Buckets, reached: { year: number; radius: number }[]): Monument[] {
+  return town.monuments.flatMap(({ year, kind, name, cause }, i) => {
+    const then = reached.findLast((g) => g.year <= year)?.radius ?? 100, size = kind === "palace" ? 34 : kind === "temple" ? 26 : 20;
+    for (let tries = 0; tries < 60; tries++) {
+      const r = i === 0 && tries === 0 ? 0 : rng.range(0.1, kind === "tomb" ? 1.05 : 0.7) * then, a = rng.range(0, 2 * Math.PI);
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      if (site.wet(x, y) || site.slope(x, y) > 0.35 || (r > 0 && taken.near(x, y, size * 0.85, () => true))) continue;
+      taken.add({ x, y, id: -1, r: size * 0.8 });
+      return [{ x, y, angle: rng.range(0, Math.PI), size, year, kind, name, cause }];
+    }
+    return [];
+  });
+}
+
+function placeBuildings(
+  town: Settlement, rng: Rng, streets: Street[], site: Site, taken: Buckets, yearAt: (r: number) => number, harbour: [number, number] | null,
+): Building[] {
+  const lots: Building[] = [];
+  for (const street of streets) for (const side of [-1, 1]) {
+    let skip = rng.range(2, 9);
+    for (let i = 1; i < street.points.length; i++) {
+      const [ax, ay] = street.points[i - 1]!, [bx, by] = street.points[i]!, length = Math.hypot(bx - ax, by - ay), along = Math.atan2(by - ay, bx - ax);
+      if (length > STEP * 1.8) continue;
+      while (skip < length) {
+        const px = ax + ((bx - ax) * skip) / length, py = ay + ((by - ay) * skip) / length, r = Math.hypot(px, py), first = yearAt(r);
+        const width = rng.range(7, 13), depth = rng.range(8, 13), inset = street.width / 2 + depth / 2 + rng.range(0.6, 2);
+        const x = px - Math.sin(along) * inset * side, y = py + Math.cos(along) * inset * side;
+        skip += width + (rng.chance(0.12) ? rng.range(4, 14) : 0.5);
+        if (first === Infinity || r < CORE || site.wet(x, y) || site.slope(x, y) > 0.55) continue;
+        if (taken.near(x, y, Math.min(width, depth) * 0.5, () => true)) continue;
+        taken.add({ x, y, id: -2, r: Math.max(width, depth) * 0.42 });
+        const fire = town.burned.find((y0) => y0 >= first && rng.chance(0.4)), year = (fire ?? first) + Math.floor(rng.range(0, 25));
+        const crowd = Math.exp(-r / 420) * Math.min(1, Math.max(0, (year + 4500) / 3500)), docks = harbour && Math.hypot(x - harbour[0], y - harbour[1]) < 130;
+        const kind: BuildingKind = docks && rng.chance(0.4) ? "warehouse" : year < -3600 ? "hut" : crowd > 0.55 && rng.chance(0.6) ? "tenement" : rng.chance(0.03) ? "hall" : "house";
+        const height = kind === "hut" ? rng.range(2.4, 3.4) : kind === "tenement" ? rng.range(8, 14) : kind === "hall" ? rng.range(7, 10) : rng.range(3.4, 5) + crowd * 4;
+        lots.push({ x, y, angle: along + (side > 0 ? 0 : Math.PI), width, depth, height, year, kind, shade: rng.next() });
+      }
+      skip -= length;
+    }
+  }
+  return lots.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)).slice(0, MAX_BUILDINGS);
+}
+
+/** Each wall rings the town as large as it was when the wall went up, with a gate wherever a main road crosses it. */
+function raiseWalls(town: Settlement, rng: Rng, streets: Street[], mains: number, site: Site): Wall[] {
+  const wobble = new Noise(rng), walls: Wall[] = [];
+  for (const year of town.walls) {
+    const r = radiusFor(town.population[turnOf(year)]!) * 1.04 + 10, before = walls[walls.length - 1];
+    if (r < 60 || (before && r < Math.hypot(...before.points[0]!) * 1.25)) continue;
+    const count = Math.max(24, Math.round((2 * Math.PI * r) / 22)), points: [number, number][] = [];
+    for (let i = 0; i < count; i++) {
+      const a = (2 * Math.PI * i) / count, q = r * (1 + 0.13 * wobble.at(Math.cos(a) * 1.6 + year, Math.sin(a) * 1.6, 0.5));
+      points.push([Math.cos(a) * q, Math.sin(a) * q]);
+    }
+    const gates = streets.slice(0, mains).flatMap((s) => {
+      const out = s.points.find(([x, y]) => Math.hypot(x, y) > r);
+      if (!out) return [];
+      return [Math.round(((Math.atan2(out[1], out[0]) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * count) % count];
+    });
+    if (points.some(([x, y]) => !site.wet(x, y))) walls.push({ points, gates, year });
+  }
+  return walls;
+}
+
+function findHarbour(town: Settlement, site: Site, radius: number): [number, number] | null {
+  if (!town.coastal && town.river < 0) return null;
+  for (let r = 30; r < radius * 1.1; r += 12) for (let i = 0; i < 48; i++) {
+    const a = (i * Math.PI) / 24, x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (site.wet(x, y)) return [x, y];
+  }
+  return null;
+}
+
+interface Mark { x: number; y: number; id: number; r: number }
+
+/** Spatial hash of circles, for quick "is anything in the way?" checks. */
+class Buckets {
+  private readonly cells = new Map<number, Mark[]>();
+  private widest = 0;
+  constructor(private readonly size: number) {}
+
+  add(m: Mark): void {
+    const key = this.key(Math.floor(m.x / this.size), Math.floor(m.y / this.size)), cell = this.cells.get(key);
+    this.widest = Math.max(this.widest, m.r);
+    if (cell) cell.push(m); else this.cells.set(key, [m]);
+  }
+
+  /** The closest mark whose edge lies within `gap` of a point. */
+  near(x: number, y: number, gap: number, accept: (m: Mark) => boolean): Mark | undefined {
+    const reach = Math.ceil((gap + this.widest) / this.size), cx = Math.floor(x / this.size), cy = Math.floor(y / this.size);
+    let best: Mark | undefined, bestDist = Infinity;
+    for (let i = cx - reach; i <= cx + reach; i++) for (let j = cy - reach; j <= cy + reach; j++) {
+      for (const m of this.cells.get(this.key(i, j)) ?? []) {
+        const d = Math.hypot(m.x - x, m.y - y);
+        if (d - m.r < gap && d < bestDist && accept(m)) { best = m; bestDist = d; }
+      }
+    }
+    return best;
+  }
+
+  private key(i: number, j: number): number { return (i + 4096) * 8192 + j + 4096; }
+}
