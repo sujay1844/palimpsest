@@ -86,7 +86,8 @@ export function planTown(town: Settlement, roads: Road[], site: Site, seed: stri
   const harbour = findHarbour(town, site, radius);
   const buildings = placeBuildings(town, rng.fork("buildings"), streets, site, taken, yearAt, harbour, radius);
   const last = buildings[buildings.length - 1], edge = last ? Math.hypot(last.x, last.y) : 0;
-  return { radius, streets: streets.filter((s) => s.year < Infinity && (s.width === MAIN || Math.hypot(...s.points[0]!) < edge)), bridges: bridges.filter((b) => b.year < Infinity), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, buildings, headings.length, site) };
+  const kept = streets.filter((s) => s.year < Infinity && (s.width === MAIN || Math.hypot(...s.points[0]!) < edge)), lands = ({ to }: Bridge) => kept.some((s) => s.points.some(([x, y]) => Math.hypot(x - to[0], y - to[1]) < 20));
+  return { radius, streets: kept, bridges: bridges.filter((b) => b.year < Infinity && lands(b)), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, buildings, headings.length, site) };
 }
 
 /** The far bank straight ahead, if the water is narrow enough to bridge. */
@@ -151,18 +152,23 @@ function placeBuildings(
         if (first === Infinity || r < CORE || site.wet(x, y) || site.slope(x, y) > 0.55) continue;
         if (taken.near(x, y, Math.min(width, depth) * 0.5, () => true)) continue;
         taken.add({ x, y, id: -2, r: Math.max(width, depth) * 0.42 });
-        const fire = town.burned.find((y0) => y0 >= first && rng.chance(0.4)), year = (fire ?? first) + Math.floor(rng.range(0, 25));
-        const spot = { x, y, angle: along + (side > 0 ? 0 : Math.PI), width, depth, shade: rng.next() };
-        let since = year;
-        if (year < BRICK) {
-          since = BRICK + Math.floor(rng.range(0, 1500));
-          lots.push({ ...spot, height: rng.range(2.4, 3.4), year, cleared: since, kind: "hut" });
-          if (town.ended !== null && since >= town.ended) { lots[lots.length - 1]!.cleared = undefined; continue; }
+        const built = first + Math.floor(rng.range(0, 25)), fire = town.burned.find((y0) => y0 > built && rng.chance(0.4)), end = town.ended ?? Infinity;
+        const spot = { x, y, angle: along + (side > 0 ? 0 : Math.PI), width, depth, shade: rng.next() }, docks = harbour && Math.hypot(x - harbour[0], y - harbour[1]) < 130;
+        // What burned is rebuilt, unless the town died with it.
+        for (const [year, until] of [[built, fire], ...(fire === undefined ? [] : [[fire + Math.floor(rng.range(0, 25)), undefined] as const])] as const) {
+          let since = year;
+          if (since >= end) continue;
+          if (since < BRICK) {
+            since = BRICK + Math.floor(rng.range(0, 1500));
+            const stays = since >= (until ?? end);
+            lots.push({ ...spot, height: rng.range(2.4, 3.4), year, cleared: stays ? until : since, kind: "hut" });
+            if (stays) continue;
+          }
+          const crowd = Math.exp(-r / (260 + radius * 0.22)) * Math.min(1, Math.max(0, (since + 5400) / 3000));
+          const kind: BuildingKind = docks && rng.chance(0.4) ? "warehouse" : crowd > 0.5 && rng.chance(0.6) ? "tenement" : rng.chance(0.03) ? "hall" : "house";
+          const height = kind === "tenement" ? rng.range(8, 14) : kind === "hall" ? rng.range(7, 10) : rng.range(3.4, 5) + crowd * 4;
+          lots.push({ ...spot, height, year: since, cleared: until, kind });
         }
-        const crowd = Math.exp(-r / (260 + radius * 0.22)) * Math.min(1, Math.max(0, (since + 5400) / 3000)), docks = harbour && Math.hypot(x - harbour[0], y - harbour[1]) < 130;
-        const kind: BuildingKind = docks && rng.chance(0.4) ? "warehouse" : crowd > 0.5 && rng.chance(0.6) ? "tenement" : rng.chance(0.03) ? "hall" : "house";
-        const height = kind === "tenement" ? rng.range(8, 14) : kind === "hall" ? rng.range(7, 10) : rng.range(3.4, 5) + crowd * 4;
-        lots.push({ ...spot, height, year: since, kind });
       }
       skip -= length;
     }

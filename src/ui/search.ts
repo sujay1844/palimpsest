@@ -3,7 +3,7 @@ import { h } from "./dom";
 import type { Selection, Store } from "./store";
 import type { Vec3, View } from "./view";
 
-interface Entry { text: string; note: string; weight: number; select: Selection; at: Vec3; altitude: number }
+interface Entry { text: string; note: string; weight: number; select: NonNullable<Selection>; at: Vec3; altitude: number }
 
 /** Finds towns by any name they ever had, and realms, rivers and famous events. */
 export function search(atlas: Atlas, store: Store, view: View): HTMLElement {
@@ -17,13 +17,13 @@ export function search(atlas: Atlas, store: Store, view: View): HTMLElement {
   ].sort((a, b) => b.weight - a.weight);
   const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), keys = entries.map((e) => plain(e.text));
   const input = h("input", { type: "search", placeholder: "Find a town, realm, river or event" }), results = h("div.results");
-  const go = (e: Entry) => { store.set({ selected: e.select }); void view.approach(e.at, e.altitude, 0, e.altitude > 3e5 ? -Math.PI / 2 : -0.8); results.replaceChildren(); input.blur(); };
+  const go = (e: Entry) => { store.set({ selected: e.select, year: atlas.yearToSee(e.select, store.state.year) }); void view.approach(e.at, e.altitude, 0, e.altitude > 3e5 ? -Math.PI / 2 : -0.8); results.replaceChildren(); input.blur(); };
   let shown: Entry[] = [];
   input.oninput = () => {
     const q = plain(input.value.trim());
     shown = q ? entries.filter((_, i) => keys[i]!.includes(q)).sort((a, b) => Number(plain(b.text).startsWith(q)) - Number(plain(a.text).startsWith(q))).slice(0, 8) : [];
     results.replaceChildren(...shown.map((e) => h("button", { onclick: () => go(e) }, e.text, h("span", {}, e.note))));
   };
-  input.onkeydown = (e) => { if (e.key === "Enter" && shown[0]) go(shown[0]); if (e.key === "Escape") { input.value = ""; results.replaceChildren(); input.blur(); } };
+  input.onkeydown = (e) => { if (e.key === "Enter" && shown[0]) go(shown[0]); if (e.key === "Escape") { e.stopPropagation(); shown = []; input.value = ""; results.replaceChildren(); input.blur(); } };
   return h("div.search", {}, input, results);
 }

@@ -139,7 +139,7 @@ export class Fate {
       const tongue = sim.tongueOf(t), before = sim.name(t), last = t.names[t.names.length - 1]!;
       if (last.tongue === tongue) continue;
       const renamed = sim.rng.chance(0.18), fresh = renamed ? sim.coin(tongue, () => [sim.rng.pick(["town", "fort", "wall", "harbour"]), sim.rng.pick(["victory", "king", "new", "peace"])]) : { ...sim.tongues.adaptName(last.form, tongue, sim.year), gloss: last.gloss };
-      if (fresh.text === before) { t.names[t.names.length - 1] = { ...last, tongue, form: fresh.form }; continue; }
+      if (fresh.text === before) { t.names.push({ ...last, year: sim.year, tongue, form: fresh.form }); continue; }
       const cause = sim.record("word", t.cell, `${before} becomes ${fresh.text}`,
         renamed ? `Its rulers struck out the old name and wrote a new one: "${fresh.gloss}".` : `Grandchildren of the conquered spoke their rulers' language, and the old name bent to fit it.`,
         [realm.cause, last.cause]);

@@ -1,9 +1,9 @@
 import type { Cause } from "../core/causes";
 import { BIOMES, type Biome } from "../sim/climate";
-import { FIRST_YEAR, LAST_YEAR, turnOf, YEARS_PER_TURN, type Settlement } from "../sim/people";
+import { FIRST_YEAR, LAST_YEAR, peopleIn, turnOf, YEARS_PER_TURN, type Settlement } from "../sim/people";
 import type { Atlas } from "./atlas";
 import { count, h } from "./dom";
-import type { Layer, Store } from "./store";
+import type { Layer, State, Store } from "./store";
 import type { Vec3, View } from "./view";
 
 export interface Stop {
@@ -25,13 +25,15 @@ const DOWN = -Math.PI / 2, ORBIT = 1.6e6, SWEEP_SECONDS = 11, TURN_RATE = 0.022;
 /** Kinds of cause worth a stop of their own, and what to call them afterwards. */
 const MAKERS: Partial<Record<Cause["kind"], string>> = { rift: "a rift", collision: "a collision", range: "the mountains", river: "a river", climate: "the rains" };
 
+/** Keys that fly the camera. */
+const STEERING = /^(Key[WASDQECG]|Arrow)/;
 const BLEAK = new Set<Biome>(["ice", "tundra", "boreal", "alpine", "desert", "cold desert"]);
 
 const peak = (t: Settlement) => t.population.reduce((a, b) => Math.max(a, b), 0);
 
 /** The living city with the richest tale: many kinds of cause beneath it, a name that has changed, and green land around it. */
 function hero(atlas: Atlas): Settlement {
-  const { chronicle, history, climate } = atlas.world, people = (t: Settlement) => atlas.population(t, LAST_YEAR);
+  const { chronicle, history, climate } = atlas.world, people = (t: Settlement) => peopleIn(t, LAST_YEAR);
   const largest = history.settlements.filter((t) => people(t) > 0).sort((a, b) => people(b) - people(a)).slice(0, 12);
   const richness = (t: Settlement) => new Set(chronicle.why(t.cause).map((c) => c.kind)).size * 3 + new Set(t.names.map((n) => n.text)).size + Math.min(3, t.monuments.length) + (BLEAK.has(BIOMES[climate.biome[t.cell]!]!) ? 0 : 6);
   return largest.reduce((best, t) => (richness(t) > richness(best) ? t : best));
@@ -62,7 +64,7 @@ export function composeTour(atlas: Atlas): Stop[] {
   const moments = [...new Set(deep.map((c) => c.year))].map((year) => deep.filter((c) => c.year === year));
   const lost = history.settlements.filter((t) => t.ended !== null && t.ended - t.founded > 300).sort((a, b) => peak(b) - peak(a))[0];
   const ruin = lost && chronicle.all.find((c) => c.kind === "ruin" && c.cell === lost.cell && Math.abs(c.year - lost.ended!) <= YEARS_PER_TURN);
-  const makers = [...new Set(scenes.map((c) => MAKERS[c.kind]!))], realm = widest(atlas, town), alive = history.settlements.filter((t) => atlas.population(t, LAST_YEAR) > 0);
+  const makers = [...new Set(scenes.map((c) => MAKERS[c.kind]!))], realm = widest(atlas, town), alive = history.settlements.filter((t) => peopleIn(t, LAST_YEAR) > 0);
 
   return [
     { title: "Before anything had a name", text: `This is the story of one city, told from the beginning. ${chain[0]!.text}`, at: atlas.landward(), distance: 2.6e6, pitch: DOWN, year: dawn },
@@ -74,7 +76,7 @@ export function composeTour(atlas: Atlas): Stop[] {
     { title: chronicle.all[town.cause]!.title, text: chronicle.all[town.cause]!.text, at: site, distance: 900, pitch: -0.42, year: town.founded, until: Math.min(LAST_YEAR, town.founded + 200) },
     {
       title: first.text === last.text ? `${last.text} grows` : `${first.text} becomes ${last.text}`,
-      text: `${count(-town.founded)} years pass, and ${count(atlas.population(town, LAST_YEAR))} people come to live here. ${first.text === last.text ? "The name has not changed." : `Each generation says the name a little differently from the last. ${last.gloss === first.gloss ? `It still means “${last.gloss}”.` : `It meant “${first.gloss}”; now it means “${last.gloss}”.`}`}`,
+      text: `${count(-town.founded)} years pass, and ${count(peopleIn(town, LAST_YEAR))} people come to live here. ${first.text === last.text ? "The name has not changed." : `Each generation says the name a little differently from the last. ${last.gloss === first.gloss ? `It still means “${last.gloss}”.` : `It meant “${first.gloss}”; now it means “${last.gloss}”.`}`}`,
       at: site, distance: 3200, pitch: -0.5, year: town.founded, until: LAST_YEAR,
     },
     ...(realm ? [{
@@ -92,15 +94,22 @@ export function composeTour(atlas: Atlas): Stop[] {
 /** Offers the tour, then plays it: each stop flies somewhere, runs the clock, and waits long enough to be read. */
 export function tour(atlas: Atlas, store: Store, view: View, canvas: HTMLElement): HTMLElement {
   const card = h("section.tour");
-  let stops: Stop[] = [], at = -1, auto = true, arrived = false, clock = 0, heading = 0;
+  let stops: Stop[] = [], at = -1, auto = true, arrived = false, clock = 0, heading = 0, told = store.state;
 
-  const leave = () => { at = -1; card.classList.remove("open"); };
+  /** Sets the scene, and remembers it, so that a change by anyone else can be told apart. */
+  const tell = (change: Partial<State>) => { store.set(change); told = store.state; };
+  const leave = () => {
+    const { year, layer } = store.state;
+    if (at >= 0) store.set({ year: year < FIRST_YEAR ? LAST_YEAR : year, layer: layer === "none" ? "realms" : layer });
+    at = -1;
+    card.classList.remove("open");
+  };
   const finish = () => { leave(); store.set({ hour: 10, layer: "realms", year: LAST_YEAR }); };
   const show = (k: number) => {
     const stop = stops[k];
     if (!stop) return finish();
     at = k; arrived = false; clock = 0; heading = stop.pitch === DOWN ? 0 : 0.6 + k;
-    store.set({ playing: false, selected: null, year: stop.year, layer: stop.layer ?? "none", hour: stop.hours?.[0] ?? 10 });
+    tell({ playing: false, selected: null, year: stop.year, layer: stop.layer ?? "none", hour: stop.hours?.[0] ?? 10 });
     card.classList.add("open");
     card.replaceChildren(
       h("p.when", {}, `${k + 1} of ${stops.length}`), h("h2", {}, stop.title), h("p", {}, stop.text),
@@ -116,20 +125,21 @@ export function tour(atlas: Atlas, store: Store, view: View, canvas: HTMLElement
 
   // Whoever takes the controls keeps them; the tour goes on only when asked.
   const yielded = () => { auto = false; if (at < 0) leave(); };
-  canvas.addEventListener("pointerdown", yielded);
+  document.addEventListener("pointerdown", (e) => { if (!card.contains(e.target as Node)) yielded(); }, true);
   canvas.addEventListener("wheel", yielded, { passive: true });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") leave(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") leave(); if (STEERING.test(e.code) && !(e.target instanceof HTMLInputElement)) yielded(); });
 
   view.onFrame((dt) => {
     const stop = stops[at];
     if (!stop || !arrived) return;
     clock += dt;
     const share = Math.min(1, clock / SWEEP_SECONDS), { year, hour } = store.state;
+    if (year !== told.year || hour !== told.hour) { auto = false; return; }
     if (stop.until !== undefined) {
       const raw = stop.year + (stop.until - stop.year) * share, now = raw < FIRST_YEAR ? raw : Math.floor(raw / YEARS_PER_TURN) * YEARS_PER_TURN;
-      if (now !== year) store.set({ year: now });
+      if (now !== year) tell({ year: now });
     }
-    if (stop.hours) { const now = stop.hours[0] + (stop.hours[1] - stop.hours[0]) * share; if (now !== hour) store.set({ hour: now }); }
+    if (stop.hours) { const now = stop.hours[0] + (stop.hours[1] - stop.hours[0]) * share; if (now !== hour) tell({ hour: now }); }
     if (!auto) return;
     if (stop.pitch !== DOWN) view.hover(stop.at, stop.distance, (heading += TURN_RATE * dt), stop.pitch);
     if (clock > Math.max(stop.until === undefined ? 0 : SWEEP_SECONDS + 2, 4 + stop.text.length / 16) && at + 1 < stops.length) show(at + 1);

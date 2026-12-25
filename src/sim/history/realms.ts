@@ -22,6 +22,7 @@ function foundRealm(sim: Sim, capital: Town, towns: Town[], text: string, why: n
   };
   sim.realms.push(realm);
   for (const t of towns) transfer(sim, t, id);
+  measureRealms(sim);
   crown(sim, realm);
   return realm;
 }

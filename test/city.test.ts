@@ -51,3 +51,11 @@ test("main streets run along the roads that lead into town", () => {
   const [main] = planTown(town, [winding], dry, "s").streets.filter((s) => s.width === 9 && s.points[1]![0] > 0);
   for (const [x, y] of main!.points.slice(8, -2)) expect(Math.abs(y - 90 * Math.sin(x / 360))).toBeLessThan(18);
 });
+
+test("a burned town stood before its fire, and nothing rises in a dead one", () => {
+  const burned = { ...town, burned: [-900] }, standing = (year: number) => planTown(burned, roads, river, "s").buildings.filter((b) => b.year <= year && (b.cleared ?? Infinity) > year).length;
+  expect(standing(-901)).toBeGreaterThan(standing(-900));
+  expect(standing(-870)).toBeGreaterThan(standing(-901) * 0.95);
+  const lost = { ...burned, ended: -890 };
+  for (const b of planTown(lost, roads, river, "s").buildings) expect(b.year).toBeLessThan(-890);
+});

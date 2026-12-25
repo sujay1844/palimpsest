@@ -1,5 +1,5 @@
 import type { Cause } from "../core/causes";
-import { FIRST_YEAR, turnOf, YEARS_PER_TURN, type Settlement } from "../sim/people";
+import { FIRST_YEAR, peopleIn, turnOf, YEARS_PER_TURN, type Settlement } from "../sim/people";
 import type { Atlas } from "./atlas";
 import { ago, count, h } from "./dom";
 import type { Store } from "./store";
@@ -13,12 +13,13 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
   const panel = h("aside.inspector"), { world } = atlas, { history, chronicle } = world;
   const visit = (cause: Cause) => {
     if (cause.cell < 0) return void view.flyTo([0.35, 0.4, 0.85], 2_600_000);
-    void view.approach(atlas.position(cause.cell), cause.year < -1e6 ? 1_500_000 : cause.year < FIRST_YEAR ? 90_000 : 14_000, 0, cause.year < -1e6 ? -Math.PI / 2 : -0.9);
+    // The timeline flies to orbit on its own when time runs deep, so this flight has to come last.
     store.set({ playing: false, year: cause.year >= FIRST_YEAR || cause.year < -1e6 ? cause.year : FIRST_YEAR });
+    void view.approach(atlas.position(cause.cell), cause.year < -1e6 ? 1_500_000 : cause.year < FIRST_YEAR ? 90_000 : 14_000, 0, cause.year < -1e6 ? -Math.PI / 2 : -0.9);
   };
 
   const town = (t: Settlement, year: number) => {
-    const turn = turnOf(year), alive = t.population[turn]! > 0, realm = history.polities[t.polity[turn]!], people = history.peoples[t.people[turn]!], faith = history.faiths[t.faith[turn]!];
+    const turn = turnOf(year), alive = peopleIn(t, year) > 0, realm = history.polities[t.polity[turn]!], people = history.peoples[t.people[turn]!], faith = history.faiths[t.faith[turn]!];
     const status = alive ? `${count(t.population[turn]!)} people` : year < t.founded ? "not yet founded" : `in ruins since ${ago(t.ended!)}`;
     const past = t.monuments.filter((m) => m.year <= year);
     return [
@@ -27,16 +28,16 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
       h("dl", {},
         ...fact("Founded", ago(t.founded)),
         ...(realm ? fact("Ruled by", h("button.link", { onclick: () => store.set({ selected: { kind: "realm", id: realm.id } }) }, realm.name)) : []),
-        ...(people ? fact("Home of", `the ${people.name}`) : []), ...(alive ? fact("Prays to", faith?.name ?? "the old local gods") : []),
+        ...(people && year >= t.founded ? fact("Home of", `the ${people.name}`) : []), ...(alive ? fact("Prays to", faith?.name ?? "the old local gods") : []),
         ...(past.length > 0 ? fact("Built", h("span", {}, ...past.map((m) => h("button.link", { onclick: () => store.set({ selected: { kind: "cause", id: m.cause } }) }, m.name)))) : []),
         ...(t.burned.some((y) => y <= year) ? fact("Burned", t.burned.filter((y) => y <= year).map(ago).join(", ")) : [])),
-      h("button.visit", { onclick: () => void view.approach(t.site, 420, 0.4, -0.3) }, "Walk its streets"),
+      h("button.visit", { onclick: () => { store.set({ year: atlas.yearToSee({ kind: "town", id: t.id }, year) }); void view.approach(t.site, 420, 0.4, -0.3); } }, "Walk its streets"),
       etymology(t, year),
     ];
   };
 
   const realm = (id: number, year: number) => {
-    const r = history.polities[id]!, turn = turnOf(year), towns = history.settlements.filter((s) => s.polity[turn] === id && s.population[turn]! > 0);
+    const r = history.polities[id]!, turn = turnOf(year), towns = history.settlements.filter((s) => s.polity[turn] === id && peopleIn(s, year) > 0);
     const largest = [...towns].sort((a, b) => b.population[turn]! - a.population[turn]!).slice(0, 6);
     return [
       h("header", {}, h("h2", {}, r.name), h("p.status", {}, towns.length > 0 ? `${towns.length} towns, ${count(towns.reduce((s, t) => s + t.population[turn]!, 0))} people` : year < r.founded ? "not yet founded" : "no more than a memory")),
@@ -47,10 +48,15 @@ export function inspector(atlas: Atlas, store: Store, view: View, etymology: Ety
 
   const event = ({ title, year }: Cause) => [h("header", {}, h("h2", {}, title), h("p.status", {}, ago(year)))];
   const facts = h("div.facts"), reasons = h("div.reasons");
+  // A button replaced while it is held down never hears the click.
+  let held = false;
+  panel.addEventListener("pointerdown", () => { held = true; });
+  for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { held = false; });
   panel.append(h("button.close", { onclick: () => store.set({ selected: null }), title: "Close" }, "×"), facts, reasons);
   store.subscribe(({ selected, year }, before) => {
     panel.classList.toggle("open", selected !== null);
     if (!selected || (selected === before.selected && year === before.year && facts.childElementCount > 0)) return;
+    if (held && selected === before.selected) return;
     const { kind, id } = selected;
     facts.replaceChildren(...(kind === "town" ? town(atlas.town(id), year) : kind === "realm" ? realm(id, year) : event(chronicle.all[id]!)).filter((b): b is HTMLElement => b !== null));
     if (selected === before.selected) return;

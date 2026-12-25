@@ -55,7 +55,11 @@ export function timeline(atlas: Atlas, store: Store, view: View): HTMLElement {
   track.onpointermove = (e) => { if (track.hasPointerCapture(e.pointerId)) seek(e); };
   const toggle = () => store.set(store.state.playing ? { playing: false } : { playing: true, year: store.state.year >= LAST_YEAR ? dawn : store.state.year });
   play.onclick = toggle;
-  document.addEventListener("keydown", (e) => { if (e.code === "Space" && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); toggle(); } });
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.target instanceof HTMLInputElement || (e.target instanceof HTMLButtonElement && e.target.matches(":focus-visible"))) return;
+    e.preventDefault();
+    if (!e.repeat) toggle();
+  });
   addEventListener("resize", draw);
 
   const announce = (from: number, to: number) => {

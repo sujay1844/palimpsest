@@ -5,6 +5,9 @@ export const FIRST_YEAR = -6000, LAST_YEAR = 0, YEARS_PER_TURN = 10;
 export const TURNS = (LAST_YEAR - FIRST_YEAR) / YEARS_PER_TURN + 1;
 export const turnOf = (year: number) => Math.max(0, Math.min(TURNS - 1, Math.floor((year - FIRST_YEAR) / YEARS_PER_TURN)));
 
+/** How many live in a town in a given year; nobody does before history begins. */
+export const peopleIn = ({ population }: { population: ArrayLike<number> }, year: number) => (year < FIRST_YEAR ? 0 : population[turnOf(year)]!);
+
 /** Meanings every language has a root for. Place and personal names are built from these. */
 export const CONCEPTS = [
   "river", "ford", "mouth", "lake", "sea", "bay", "island", "hill", "mountain", "pass", "valley", "plain", "forest", "marsh",

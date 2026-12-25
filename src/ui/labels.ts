@@ -1,4 +1,4 @@
-import { nameAt, turnOf } from "../sim/people";
+import { nameAt, peopleIn, turnOf } from "../sim/people";
 import type { Atlas } from "./atlas";
 import { h } from "./dom";
 import type { Store } from "./store";
@@ -15,7 +15,7 @@ export function labels(atlas: Atlas, store: Store, view: View): HTMLElement {
 
   const rebuild = (year: number) => {
     const turn = turnOf(year);
-    const towns = history.settlements.filter((s) => s.population[turn]! > 0).map((s): Mark => ({
+    const towns = history.settlements.filter((s) => peopleIn(s, year) > 0).map((s): Mark => ({
       p: s.site, height: Math.max(0, terrain.elevation[s.cell]!), text: atlas.name(s, year), weight: s.population[turn]!, pick: () => store.set({ selected: { kind: "town", id: s.id } }),
       kind: history.polities[s.polity[turn]!]?.capital === s.id ? "capital" : s.population[turn]! > 30_000 ? "city" : "town",
     }));

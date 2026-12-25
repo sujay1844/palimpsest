@@ -2,7 +2,7 @@ import { DataTexture, FloatType, NearestFilter, RGBAFormat } from "three";
 import type { Grid } from "../core/grid";
 import { Rng } from "../core/rng";
 import { fieldsFor, radiusFor } from "../city/footprint";
-import { FIRST_YEAR, LAST_YEAR, turnOf, type History, type Settlement } from "../sim/people";
+import { FIRST_YEAR, LAST_YEAR, peopleIn, type History, type Settlement } from "../sim/people";
 import { indexSegments, type Lines } from "./channels";
 import { RADIUS } from "./relief";
 import { SlopeNoise } from "./slopenoise";
@@ -87,9 +87,8 @@ export class Census {
   }
 
   take(towns: readonly Settlement[], year: number): void {
-    const turn = turnOf(year);
-    for (const { id, population, ended } of towns) {
-      const people = population[turn]!, gone = ended !== null && year >= ended ? Math.exp((ended - year) / 700) : 0, before = gone > 0 ? Math.max(...population) : 0;
+    for (const town of towns) {
+      const { id, population, ended } = town, people = peopleIn(town, year), gone = ended !== null && year >= ended ? Math.exp((ended - year) / 700) : 0, before = gone > 0 ? Math.max(...population) : 0;
       this.rows[id * 8 + 3] = people > 0 ? radiusFor(people) : radiusFor(before) * gone;
       this.rows[id * 8 + 4] = fieldsFor(people);
       this.rows[id * 8 + 5] = people > 0 ? 1 : 0;

@@ -1,7 +1,7 @@
 import type { Group } from "three";
 import type { CameraInfo, View } from "../render";
 import { metresApart } from "../render/works";
-import { turnOf, type Settlement } from "../sim/people";
+import { peopleIn, type Settlement } from "../sim/people";
 import { fieldsFor, radiusFor } from "./footprint";
 import { disposeTown, raiseTown, townMaterials } from "./scene";
 
@@ -30,7 +30,7 @@ export function createTowns(view: View, towns: readonly Settlement[], cellOf: (p
   };
   /** Woods stand back from the fields, and come back when the people leave. */
   const show = (entry: Standing) => {
-    const { town, group } = entry, people = town.population[turnOf(year)]!, begun = year >= town.founded, radius = Math.max(fieldsFor(people) * 0.92, begun ? radiusFor(people) : 0);
+    const { town, group } = entry, people = peopleIn(town, year), begun = year >= town.founded, radius = Math.max(fieldsFor(people) * 0.92, begun ? radiusFor(people) : 0);
     if (group) group.visible = begun;
     for (const part of group?.children ?? []) if (part.name) part.visible = metresApart(town.site, view.info.up) < radiusFor(people) + (part.name === "folk" ? 900 : 3500) && view.info.aboveGround < (part.name === "folk" ? 900 : 3500);
     if (Math.abs(radius - (entry.clearing?.radius ?? 0)) <= 0.12 * radius) return;

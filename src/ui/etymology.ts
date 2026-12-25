@@ -12,7 +12,7 @@ export function etymologist(world: World): Etymologist {
     const last = town.names.findLast((n) => n.year <= year);
     if (!last) return null;
     const first = town.names.indexOf(last) - town.names.slice(0, town.names.indexOf(last) + 1).reverse().findIndex((n) => (n.form as NameForm).stages.length === 1);
-    const story = tongues.explain(last.form as NameForm), former = town.names.slice(0, Math.max(0, first)).map((n) => n.text);
+    const story = tongues.explain(last.form as NameForm), former = town.names.slice(0, Math.max(0, first)).map((n) => n.text).filter((text) => text !== last.text);
     return h("section.etymology", {}, h("h3", {}, "The name"),
       h("p", {}, `“${story.gloss}”, from `, ...story.parts.flatMap((p, i) => [i > 0 ? " + " : "", h("em", {}, p.text), ` ${p.meaning}`]), "."),
       h("ol", {}, ...story.stages.map((s) => h("li", {},

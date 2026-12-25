@@ -80,6 +80,9 @@ function nameRange(sim: Sim, town: Town): void {
   sim.rangeNames.set(range, [{ year: sim.year, text: name.text, gloss: name.gloss, tongue, cause: town.cause, form: name.form }]);
 }
 
+/** A smaller town could not spare enough settlers for a colony to live. */
+const COLONIST = 500;
+
 /** How many people a town's fields, trade and rank can feed this turn. */
 export function capacity(sim: Sim, t: Town): number {
   const skill = TECHS.reduce((m, tech) => m * (sim.has(t, tech) ? YIELD[tech] ?? 1 : 1), 1);
@@ -96,7 +99,7 @@ export function grow(sim: Sim, t: Town): void {
   const room = capacity(sim, t), crowding = t.pop / room;
   t.pop += t.pop * (crowding < 1 ? 0.16 * (1 - crowding) : -Math.min(0.35, 0.5 * (crowding - 1)));
   if (t.pop < 45) return abandon(sim, t);
-  if (crowding < 0.72 || t.restless > sim.year || !sim.rng.chance(0.13)) return;
+  if (t.pop < COLONIST || crowding < 0.72 || t.restless > sim.year || !sim.rng.chance(0.13)) return;
   if (!colonise(sim, t)) t.restless = sim.year + 600;
 }
 

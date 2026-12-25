@@ -3,7 +3,7 @@ import { Rng } from "../core/rng";
 import type { CameraInfo, View } from "../render";
 import { RADIUS } from "../render/relief";
 import { along, compass, cross, dot, length, times, unit, type Vec } from "../render/vec";
-import { turnOf, type World } from "../sim/people";
+import { peopleIn, type World } from "../sim/people";
 import { SHIP_FRAG, SHIP_VERT } from "./shaders/ships";
 
 const MOST = 90, REACH = 45_000, CEILING = 30_000, APART = 13_000, SPEED = 4.5, LOOK_EVERY = 1.5;
@@ -60,13 +60,13 @@ export function createShips(view: View, { seed, grid, history: { routes, settlem
 
   const look = ({ up, seconds, aboveGround }: CameraInfo) => {
     if (aboveGround > CEILING) { afloat = []; return; }
-    const turn = turnOf(year), near = Math.cos(REACH / RADIUS);
+    const near = Math.cos(REACH / RADIUS);
     const traders = voyages.filter((v) => v.opened <= year && year < v.closed).flatMap((v): (Boat & { far: number })[] => {
       const { spot } = sail(v, seconds), close = dot(spot, up);
       return close > near ? [{ at: (s) => sail(v, s), size: 0.85 + v.seed * 0.5, seed: v.seed, far: 1 - close }] : [];
     });
-    const fishers = settlements.filter((t) => t.population[turn]! > 0 && (t.coastal || t.river >= 0) && dot(t.site, up) > near).flatMap((t) =>
-      groundsOf(t.id).slice(0, 2 + Math.floor(t.population[turn]! / 5000)).map((p, i): Boat & { far: number } => ({ at: fish(p, (i * 0.618) % 1), size: 0.42, seed: (i * 0.377) % 1, far: 1 - dot(p, up) })));
+    const fishers = settlements.filter((t) => peopleIn(t, year) > 0 && (t.coastal || t.river >= 0) && dot(t.site, up) > near).flatMap((t) =>
+      groundsOf(t.id).slice(0, 2 + Math.floor(peopleIn(t, year) / 5000)).map((p, i): Boat & { far: number } => ({ at: fish(p, (i * 0.618) % 1), size: 0.42, seed: (i * 0.377) % 1, far: 1 - dot(p, up) })));
     afloat = [...traders, ...fishers].sort((a, b) => a.far - b.far).slice(0, MOST);
   };
 

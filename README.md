@@ -4,9 +4,10 @@ A living planet in the browser, grown from one word. Continents drift, mountains
 
 ![Realms from orbit, with the reasons beneath one town](docs/1.jpg)
 
-| | | |
-|---|---|---|
-| ![Continents drifting, plate seams glowing](docs/2.jpg) | ![A city by night](docs/3.jpg) | ![A port among its fields](docs/4.jpg) |
+| | |
+|---|---|
+| ![Continents drifting, plate seams glowing](docs/2.jpg) | ![A city by night](docs/3.jpg) |
+| ![A walled city on a river, among its fields](docs/4.jpg) | ![A lost city under the jungle](docs/5.jpg) |
 
 ## Run it
 

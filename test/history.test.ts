@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TURNS, turnOf } from "../src/sim/people";
+import { peopleIn, TURNS, turnOf, YEARS_PER_TURN } from "../src/sim/people";
 import { run } from "./sample-world";
 
 const { planet, h } = run();
@@ -39,4 +39,13 @@ test("routes connect the towns they claim to, step by adjacent step", () => {
     expect([r.cells[0], r.cells.at(-1)].sort()).toEqual([h.settlements[r.a]!.cell, h.settlements[r.b]!.cell].sort());
     for (let i = 1; i < r.cells.length; i++) expect(planet.grid.nbr.subarray(r.cells[i]! * 6, r.cells[i]! * 6 + 6).includes(r.cells[i - 1]!)).toBe(true);
   }
+});
+
+test("colonies are strong enough to outlive their founders' first winter", () => {
+  const brief = h.settlements.filter((s) => s.ended !== null && s.ended - s.founded <= YEARS_PER_TURN);
+  expect(brief.length).toBeLessThan(h.settlements.length * 0.02);
+});
+
+test("nobody lives in deep time", () => {
+  for (const s of h.settlements) expect(peopleIn(s, -1e8)).toBe(0);
 });

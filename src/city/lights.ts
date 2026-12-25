@@ -1,7 +1,7 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, GLSL3, Points, ShaderMaterial } from "three";
 import type { View } from "../render";
 import { RADIUS } from "../render/relief";
-import { turnOf, type Settlement } from "../sim/people";
+import { peopleIn, type Settlement } from "../sim/people";
 import { radiusFor } from "./footprint";
 
 const VERT = /* glsl */ `
@@ -34,8 +34,7 @@ export function createLights(view: View, towns: readonly Settlement[]) {
   const remove = view.addLayer({ object: points, update: ({ aboveGround }) => { points.visible = aboveGround > 15_000; ratio.value = view.renderer.getPixelRatio(); }, dispose: () => { geometry.dispose(); material.dispose(); } });
   return {
     setYear(year: number) {
-      const turn = turnOf(year);
-      towns.forEach((t, i) => { glow[i] = t.population[turn]! > 0 ? radiusFor(t.population[turn]!) : 0; });
+      towns.forEach((t, i) => { const people = peopleIn(t, year); glow[i] = people > 0 ? radiusFor(people) : 0; });
       geometry.getAttribute("glow").needsUpdate = true;
     },
     remove,
