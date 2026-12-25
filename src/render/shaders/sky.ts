@@ -82,10 +82,11 @@ void main() {
     Cloud cloud = cloudAlong(dir, mu, dist);
     bool pending = cloud.cover > 0.0;
     float rp = rayleighPhase(sunCos), mp = miePhase(sunCos, 0.78), len = t1 - t0, last = t0;
-    const int STEPS = 22;
     bool inside = uHeight < TOP - GROUND;
-    for (int i = 1; i <= STEPS; i++) {
-      float s = float(i) / float(STEPS), t = t0 + len * (inside ? s * s : s), dt = t - last, at = last + dt * 0.5;
+    // Little happens to light on its way across a street, so near ground needs few steps.
+    int steps = inside && !open && !edge ? int(clamp(5.0 + 0.17 * dist, 5.0, 22.0)) : 22;
+    for (int i = 1; i <= steps; i++) {
+      float s = float(i) / float(steps), t = t0 + len * (inside ? s * s : s), dt = t - last, at = last + dt * 0.5;
       if (pending && cloud.at <= t) {
         glow += through * cloud.light * cloud.cover; through *= 1.0 - cloud.cover; pending = false;
       }
