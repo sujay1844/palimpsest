@@ -11,7 +11,7 @@ uniform sampler2D uOvercast;
 uniform vec3 uCamera, uUp, uSun, uMoon; uniform float uYear, uSunPower, uMoonlight;
 in vec2 aLife; in vec3 aWall;
 #ifdef INSTANCED
-in vec4 aPlace, aSize; in vec3 aRoof; in float roof, aCleared;
+in vec4 aPlace, aSize; in vec3 aRoof; in float roof; in vec2 aFate;
 #endif
 out vec3 vColour, vNormal, vLocal, vRel, vLight, vShade, vFace, vUp; out float vRoof, vSeed, vNight, vRuin;
 flat out vec3 vSize;
@@ -23,10 +23,11 @@ void main() {
     float standing = built * mix(1.0, 0.16 + 0.3 * fract(aSize.w * 37.0), decay);
     vRoof = roof; vSeed = aSize.w; vSize = aSize.xyz;
     vColour = mix(aWall, mix(aRoof, aWall, step(0.05, decay)), roof);
+    p.y = min(p.y, 1.0) + max(0.0, p.y - 1.0) * aFate.y * (roof > 0.5 ? 1.0 : step(0.3, fract(aSize.w * 23.0)));
     float flatRoof = mix(p.y, min(p.y, 1.0), smoothstep(0.0, 0.3, decay));
     p = vec3(p.x * aSize.x, (flatRoof < 0.0 ? flatRoof * 3.0 : flatRoof * aSize.y * standing), p.z * aSize.z);
     vLocal = p;
-    n = normalize(n / vec3(aSize.x, aSize.y, aSize.z));
+    n = normalize(n / vec3(aSize.x, aSize.y * (roof > 0.5 ? max(aFate.y, 0.02) : 1.0), aSize.z));
     float c = cos(aPlace.w), s = sin(aPlace.w);
     p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aPlace.xyz;
     n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
@@ -34,7 +35,9 @@ void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   if (built <= 0.0015) return;
   #ifdef INSTANCED
-    if (uYear >= aCleared) return;
+    if (uYear >= aFate.x) return;
+  #else
+    if (decay >= 1.0) return;
   #endif
   vec3 world = (modelMatrix * vec4(p, 1.0)).xyz, up = normalize(uCamera + world);
   vRel = world; vUp = up; vNormal = mat3(modelMatrix) * n;
@@ -71,8 +74,10 @@ void main() {
       colour = mix(colour, door ? vec3(0.09, 0.045, 0.02) : vec3(0.02, 0.018, 0.016), open * (1.0 - vRuin * 0.5));
       if (!door) glow = vec3(1.0, 0.46, 0.13) * open * lit * vNight * 0.55;
     } else if (vRoof > 0.5) {
-      float tiles = sin((vLocal.y / max(0.5, vSize.y)) * 60.0) * 0.5 + 0.5;
-      colour *= mix(1.0, 0.72 + 0.36 * tiles, near * (1.0 - smoothstep(25.0, 110.0, dist)));
+      // Courses of tiles, slates or straw, each a slightly different shade.
+      float close = 1.0 - smoothstep(20.0, 120.0, dist), course = length(vLocal.yz) / 0.42; vec2 one = vec2(floor(course), floor(vLocal.x / 0.36 + 0.5 * mod(floor(course), 2.0)));
+      float shade = fract(sin(dot(one, vec2(41.3, 17.7)) + vSeed * 91.0) * 9137.3);
+      colour *= mix(1.0, (0.8 + 0.34 * shade) * (0.7 + 0.42 * smoothstep(0.0, 0.35, fract(course))), close) * (0.8 + 0.4 * texture(uNoise, vLocal * 0.045 + vSeed * 3.0).a);
     }
   #else
     colour *= 0.82 + 0.36 * texture(uNoise, vLocal * 0.07).r;

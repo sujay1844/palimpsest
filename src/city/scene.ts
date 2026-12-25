@@ -1,17 +1,28 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import type { Biome } from "../sim/climate";
 import type { Settlement } from "../sim/people";
 import { TOWN_FRAG, TOWN_VERT } from "./shaders";
-import type { Building, BuildingKind, TownPlan } from "./plan";
+import type { Bridge, Building, BuildingKind, TownPlan, Wall } from "./plan";
 
 /** Metres above sea level at a point east (x) and north (y) of the site. */
 export type LocalHeight = (x: number, y: number) => number;
 
-const ROOFS: Record<BuildingKind, readonly number[]> = {
-  hut: [0xa58b5c, 0x8f7a52, 0xb59c6c], house: [0xa9543a, 0xb8654a, 0x94492f, 0x9c6a4c], tenement: [0x8c4432, 0x7a3f33, 0x9a5540],
-  hall: [0x4f6a72, 0x57727a, 0x8a5a3a], warehouse: [0x5e5148, 0x6b5c50, 0x54483f],
+const KINDS: readonly BuildingKind[] = ["hut", "house", "tenement", "hall", "warehouse"];
+interface Style { roofs: readonly number[]; walls: readonly number[]; /** Steepness of roofs; 0 is flat. */ pitch: number }
+/** People build with what their land gives them, and roof against the weather it sends. */
+const STYLES = {
+  tile: { roofs: [0x8f5540, 0x9c6349, 0x7f4a39, 0xa37454, 0x866050, 0x74513f], walls: [0xe0d6c0, 0xd3c2a2, 0xc8b18c, 0xd8cdbc, 0xc2a588, 0xb9aa92], pitch: 0.85 },
+  mudbrick: { roofs: [0xa8926c, 0x9b8561, 0xb5a07a, 0x8f7a58], walls: [0xb99c72, 0xab8d64, 0xc7ae86, 0xa28559, 0xd6c7a6], pitch: 0.05 },
+  thatch: { roofs: [0x857046, 0x74633f, 0x94804f, 0x665838, 0x7d6a40], walls: [0x86704f, 0x9c8767, 0xb8a582, 0x77613f], pitch: 1.45 },
+  slate: { roofs: [0x565b60, 0x62605f, 0x6a584c, 0x76594b, 0x4b5056, 0x6e6458], walls: [0xd2c8b5, 0xb5a78f, 0xc4b092, 0x9f9282, 0x8d7f6d, 0xddd5c6], pitch: 1.2 },
+  timber: { roofs: [0x4f4539, 0x5d5745, 0x465040, 0x64543f, 0x3f3b35], walls: [0x6f5239, 0x7c5c40, 0x5e4632, 0x8c6b4b, 0x9a8265], pitch: 1.55 },
+} satisfies Record<string, Style>;
+const HALLS = [0x55696c, 0x5f7472, 0x6f6448];
+
+const STYLE_OF: Partial<Record<Biome, keyof typeof STYLES>> = {
+  desert: "mudbrick", "cold desert": "mudbrick", rainforest: "thatch", "monsoon forest": "thatch", temperate: "slate", "temperate rainforest": "slate", boreal: "timber", tundra: "timber", alpine: "timber", ice: "timber",
 };
-const WALLS = [0xe6dac0, 0xd9c7a3, 0xcbb48f, 0xded3c2, 0xc9a98a, 0xbfae94] as const;
 const FAR_FUTURE = 1e9;
 
 type Attributes = Record<string, { array: Float32Array<ArrayBuffer>; width: number }>;
@@ -19,14 +30,14 @@ type Attributes = Record<string, { array: Float32Array<ArrayBuffer>; width: numb
 export interface TownShape { lots: { kind: BuildingKind; count: number; each: Attributes }[]; solid: Attributes | null }
 
 /** Shapes a town in metres, with x east, y up and z south of its site. Everything is present at once; the year on show decides what stands. */
-export function shapeTown(town: Settlement, plan: TownPlan, ground: LocalHeight): TownShape {
-  const end = town.ended ?? FAR_FUTURE;
-  const lots = (Object.keys(ROOFS) as BuildingKind[]).map((kind) => ({ kind, buildings: plan.buildings.filter((b) => b.kind === kind) })).filter((l) => l.buildings.length > 0)
-    .map(({ kind, buildings }) => ({ kind, count: buildings.length, each: describe(buildings, ground, end) }));
+export function shapeTown(town: Settlement, plan: TownPlan, ground: LocalHeight, biome: Biome): TownShape {
+  const end = town.ended ?? FAR_FUTURE, style = STYLES[STYLE_OF[biome] ?? "tile"];
+  const lots = KINDS.map((kind) => ({ kind, buildings: plan.buildings.filter((b) => b.kind === kind) })).filter((l) => l.buildings.length > 0)
+    .map(({ kind, buildings }) => ({ kind, count: buildings.length, each: describe(buildings, ground, end, style) }));
   const solids = [
-    ...plan.streets.map((s) => ribbon(s.points, s.width, s.year, end, ground, 0.12, 0xb9a583)),
-    ...plan.walls.flatMap((w) => wallParts(w.points, w.gates, w.year, ground)),
-    ...plan.bridges.map((b) => bridge(b.from, b.to, b.width, b.year, ground)),
+    ...plan.streets.map((s) => ribbon(s.points, s.width, s.year, end, ground, 0.12, 0xa08f74)),
+    ...plan.walls.flatMap((w) => wallParts(w, ground)),
+    ...plan.bridges.map((b) => bridge(b, end + 180, ground)),
     ...plan.monuments.map((m) => monument(m.kind, m.size).rotateY(m.angle).translate(m.x, ground(m.x, m.y), -m.y)).map((g, i) => dated(g, plan.monuments[i]!.year, FAR_FUTURE)),
   ];
   if (solids.length === 0) return { lots, solid: null };
@@ -60,18 +71,19 @@ export function disposeTown(group: THREE.Group): void {
   for (const child of group.children as THREE.Mesh[]) child.geometry.dispose();
 }
 
-function describe(lots: Building[], ground: LocalHeight, end: number): Attributes {
-  const n = lots.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), roof = new Float32Array(n * 3), wall = new Float32Array(n * 3), life = new Float32Array(n * 2), cleared = new Float32Array(n);
+function describe(lots: Building[], ground: LocalHeight, end: number, { roofs, walls, pitch }: Style): Attributes {
+  const n = lots.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), roof = new Float32Array(n * 3), wall = new Float32Array(n * 3), life = new Float32Array(n * 2), fate = new Float32Array(n * 2);
   const colour = new THREE.Color();
   lots.forEach((b, i) => {
     place.set([b.x, ground(b.x, b.y), -b.y, b.angle], i * 4);
     size.set([b.width, b.height, b.depth, b.shade], i * 4);
-    colour.setHex(ROOFS[b.kind][Math.floor(b.shade * 97) % ROOFS[b.kind].length]!).multiplyScalar(0.85 + 0.3 * ((b.shade * 13) % 1)).toArray(roof, i * 3);
-    colour.setHex(b.kind === "hut" ? 0x9c8460 : WALLS[Math.floor(b.shade * 53) % WALLS.length]!).toArray(wall, i * 3);
+    const cover = b.kind === "hall" && pitch > 0.5 ? HALLS : b.kind === "hut" ? STYLES.thatch.roofs : roofs;
+    colour.setHex(cover[Math.floor(b.shade * 97) % cover.length]!).multiplyScalar(0.85 + 0.3 * ((b.shade * 13) % 1)).toArray(roof, i * 3);
+    colour.setHex(b.kind === "hut" ? 0x9c8460 : walls[Math.floor(b.shade * 53) % walls.length]!).toArray(wall, i * 3);
     life.set([b.year, end], i * 2);
-    cleared[i] = b.cleared ?? FAR_FUTURE;
+    fate.set([b.cleared ?? FAR_FUTURE, b.kind === "hut" ? 1 : pitch], i * 2);
   });
-  return { aPlace: { array: place, width: 4 }, aSize: { array: size, width: 4 }, aRoof: { array: roof, width: 3 }, aWall: { array: wall, width: 3 }, aLife: { array: life, width: 2 }, aCleared: { array: cleared, width: 1 } };
+  return { aPlace: { array: place, width: 4 }, aSize: { array: size, width: 4 }, aRoof: { array: roof, width: 3 }, aWall: { array: wall, width: 3 }, aLife: { array: life, width: 2 }, aFate: { array: fate, width: 2 } };
 }
 
 /** Unit shapes: footprint 1 x 1, walls from 0 to 1, roof above. Walls continue below ground so that slopes never show a gap. */
@@ -84,7 +96,8 @@ function shapeOf(kind: BuildingKind): THREE.BufferGeometry {
     [o, 1, o], [o, 1, -o], [r, top, 0], [-o, 1, -o], [-o, 1, o], [-r, top, 0], [-o, 0.99, o], [-o, 0.99, -o], [o, 0.99, -o], [-o, 0.99, o], [o, 0.99, -o], [o, 0.99, o]].flat();
   const roof = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
   roof.computeVertexNormals();
-  return tag([[body, 0], [roof, 1]]);
+  const chimney = new THREE.BoxGeometry(0.06, 0.5, 0.075).translate(0.27, 1.45, 0.1);
+  return tag(kind === "hall" || kind === "warehouse" ? [[body, 0], [roof, 1]] : [[body, 0], [roof, 1], [chimney, 0]]);
 }
 
 function tag(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
@@ -124,12 +137,13 @@ function ribbon(path: [number, number][], width: number, year: number, end: numb
   return dated(g, year, end === FAR_FUTURE ? end : end + 400, hex);
 }
 
-function wallParts(points: [number, number][], gates: number[], year: number, ground: LocalHeight): THREE.BufferGeometry[] {
-  const parts: THREE.BufferGeometry[] = [], stone = 0x9d9384;
+function wallParts({ points, gates, breaks, year }: Wall, ground: LocalHeight): THREE.BufferGeometry[] {
+  const parts: THREE.BufferGeometry[] = [], stone = 0xb3a893;
   points.forEach(([x, y], i) => {
+    if (breaks.includes(i)) return;
     const [bx, by] = points[(i + 1) % points.length]!, length = Math.hypot(bx - x, by - y), angle = Math.atan2(by - y, bx - x);
     const gate = gates.includes(i), base = Math.min(ground(x, y), ground(bx, by));
-    if (!gate && !gates.includes((i + 1) % points.length)) {
+    if (!gate && ![...gates, ...breaks].includes((i + 1) % points.length)) {
       parts.push(new THREE.BoxGeometry(length, 12, 2.4).rotateY(angle).translate((x + bx) / 2, base + 1, -(y + by) / 2));
       for (let k = 0; k < length / 2.6; k++) {
         const t = (k + 0.5) / (length / 2.6);
@@ -141,12 +155,12 @@ function wallParts(points: [number, number][], gates: number[], year: number, gr
   return parts.map((g) => dated(g, year, FAR_FUTURE, stone));
 }
 
-function bridge(from: [number, number], to: [number, number], width: number, year: number, ground: LocalHeight): THREE.BufferGeometry {
+function bridge({ from, to, width, year }: Bridge, end: number, ground: LocalHeight): THREE.BufferGeometry {
   const length = Math.hypot(to[0] - from[0], to[1] - from[1]), angle = Math.atan2(to[1] - from[1], to[0] - from[0]), deck = Math.max(ground(...from), ground(...to)) + 0.6;
   const parts: THREE.BufferGeometry[] = [new THREE.BoxGeometry(length + 6, 1.2, width + 1.4)], piers = Math.max(1, Math.round(length / 14) - 1);
   for (const side of [-1, 1]) parts.push(new THREE.BoxGeometry(length + 6, 1.1, 0.5).translate(0, 1.1, (side * (width + 0.9)) / 2));
   for (let i = 1; i <= piers; i++) parts.push(new THREE.BoxGeometry(2.6, 12, width + 2.6).translate(-length / 2 + (i * length) / (piers + 1), -6, 0));
-  return dated(mergeGeometries(parts).rotateY(angle).translate((from[0] + to[0]) / 2, deck, -(from[1] + to[1]) / 2), year, FAR_FUTURE, 0xb8ab95);
+  return dated(mergeGeometries(parts).rotateY(angle).translate((from[0] + to[0]) / 2, deck, -(from[1] + to[1]) / 2), year, end, 0xb8ab95);
 }
 
 function monument(kind: TownPlan["monuments"][number]["kind"], s: number): THREE.BufferGeometry {
@@ -157,7 +171,7 @@ function monument(kind: TownPlan["monuments"][number]["kind"], s: number): THREE
     for (let i = 0; i < 4; i++) parts.push(box(s * (1.1 - i * 0.05), 1, s * (0.8 - i * 0.05), 0, i));
     for (let i = 0; i < 8; i++) for (const z of [-1, 1]) parts.push(column(-s * 0.42 + (i * s * 0.84) / 7, z * s * 0.27, s * 0.36, 4));
     for (let j = 1; j < 4; j++) for (const x of [-1, 1]) parts.push(column(x * s * 0.42, -s * 0.27 + (j * s * 0.54) / 4, s * 0.36, 4));
-    const roof = new THREE.CylinderGeometry(s * 0.36, s * 0.36, s * 0.94, 3).rotateX(Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.38, 1).translate(0, 4 + s * 0.36 + s * 0.13, 0);
+    const roof = new THREE.CylinderGeometry(s * 0.36, s * 0.36, s * 0.94, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.38, 1).translate(0, 4 + s * 0.36 + s * 0.13, 0);
     parts.push(box(s * 0.62, s * 0.36, s * 0.34, 0, 4), box(s * 0.94, 1.2, s * 0.62, 0, 4 + s * 0.35), roof);
   }
   if (kind === "palace") {

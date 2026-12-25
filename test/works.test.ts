@@ -40,7 +40,7 @@ test("the ground beneath a town knows its number, and roads carry their dates", 
 
 test("the greatest towns can be surveyed quickly, on finite ground", () => {
   for (const town of biggest.slice(0, 3)) {
-    const start = performance.now(), { lots } = surveyTown(town, relief, works);
+    const start = performance.now(), { lots } = surveyTown(town, relief, works, "temperate");
     expect(lots.reduce((s, l) => s + l.count, 0)).toBeGreaterThan(3000);
     for (const l of lots) expect(l.each.aPlace!.array.every(Number.isFinite)).toBe(true);
     expect(performance.now() - start).toBeLessThan(6000);

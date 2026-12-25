@@ -6,7 +6,7 @@ import { paintFace, paintVolume, Places, type FaceMaps } from "../render/maps";
 import { buildPatch, type PatchData, type PatchKey } from "../render/patch";
 import { Relief, type ReliefData } from "../render/relief";
 import type { Works } from "../render/works";
-import type { Climate } from "../sim/climate";
+import { BIOMES, type Climate } from "../sim/climate";
 import type { Settlement } from "../sim/people";
 import { buffersOf, reviveGrid } from "./transfer";
 
@@ -21,14 +21,14 @@ export interface Jobs {
 export type Setup = { grid: Grid; relief: ReliefData; climate: Climate; works: Works };
 export type Order = { [K in keyof Jobs]: { id: number; job: K; order: Jobs[K]["order"] } }[keyof Jobs];
 
-let relief: Relief, places: Places, works: Works;
+let relief: Relief, places: Places, works: Works, climate: Climate;
 
 function work(order: Order): Jobs[keyof Jobs]["result"] {
   switch (order.job) {
     case "patch": return buildPatch(relief, works, order.order);
     case "grove": return (order.order.level === MEADOW_LEVEL ? sowMeadow : plantGrove)(relief, places, order.order);
     case "face": return paintFace(places, order.order);
-    case "town": return surveyTown(order.order, relief, works);
+    case "town": return surveyTown(order.order, relief, works, BIOMES[climate.biome[order.order.cell]!]!);
     case "volume": return paintVolume(order.order);
   }
 }
@@ -37,7 +37,7 @@ self.onmessage = ({ data }: MessageEvent<Setup | Order>) => {
   if ("grid" in data) {
     relief = new Relief(reviveGrid(data.grid), data.relief);
     places = new Places(relief, data.climate);
-    works = data.works;
+    ({ works, climate } = data);
     return;
   }
   const result = work(data);

@@ -7,7 +7,8 @@ export interface Street { points: [number, number][]; width: number; year: numbe
 export type BuildingKind = "hut" | "house" | "tenement" | "hall" | "warehouse";
 /** Coordinates are metres east (x) and north (y) of the town's site. `angle` turns the building's front, counter-clockwise from east. */
 export interface Building { x: number; y: number; angle: number; width: number; depth: number; height: number; year: number; /** Year it was cleared to build something better. */ cleared?: number; kind: BuildingKind; shade: number }
-export interface Wall { points: [number, number][]; gates: number[]; year: number }
+/** `breaks` are the points that stand in water, where the wall stops. */
+export interface Wall { points: [number, number][]; gates: number[]; breaks: number[]; year: number }
 export interface Monument { x: number; y: number; angle: number; size: number; year: number; kind: Settlement["monuments"][number]["kind"]; name: string; cause: number }
 export interface Bridge { from: [number, number]; to: [number, number]; width: number; year: number }
 export interface TownPlan { radius: number; streets: Street[]; bridges: Bridge[]; buildings: Building[]; walls: Wall[]; monuments: Monument[]; harbour: [number, number] | null }
@@ -15,9 +16,11 @@ export interface TownPlan { radius: number; streets: Street[]; bridges: Bridge[]
 /** The ground a town is laid out on. */
 export interface Site { wet(x: number, y: number): boolean; slope(x: number, y: number): number }
 
-const MAX_BUILDINGS = 18_000, STEP = 14, CORE = 26;
+const MAX_BUILDINGS = 18_000, STEP = 14, CORE = 26, MAIN = 9;
 /** Year from which huts begin to give way to houses. */
 const BRICK = -3800;
+/** Widest patch, in metres, that a town leaves without a street. */
+const GAP = 62;
 
 /** A road out of town, as points in metres that start near the middle. */
 export type Road = [number, number][];
@@ -32,8 +35,8 @@ export function planTown(town: Settlement, roads: Road[], site: Site, seed: stri
   const trodden = spread(roads), headings = trodden.length > 0 ? trodden.map(headingOf) : [rng.range(0, Math.PI)];
   if (headings.length === 1) headings.push(headings[0]! + Math.PI + rng.range(-0.3, 0.3));
   interface Seed { x: number; y: number; heading: number; width: number; rank: number; from: number; road?: Road }
-  const queue: Seed[] = headings.map((heading, i) => ({ x: Math.cos(heading) * CORE, y: Math.sin(heading) * CORE, heading, width: 9, rank: 0, from: -1, road: trodden[i] }));
-  while (queue.length > 0) {
+  const queue: Seed[] = headings.map((heading, i) => ({ x: Math.cos(heading) * CORE, y: Math.sin(heading) * CORE, heading, width: MAIN, rank: 0, from: -1, road: trodden[i] }));
+  const grow = () => { while (queue.length > 0) {
     queue.sort((a, b) => b.rank * 160 + Math.hypot(b.x, b.y) - (a.rank * 160 + Math.hypot(a.x, a.y)));
     const s = queue.pop()!, points: [number, number][] = [[s.x, s.y]], id = streets.length;
     let { x, y, heading } = s, joined = false;
@@ -66,12 +69,24 @@ export function planTown(town: Settlement, roads: Road[], site: Site, seed: stri
       for (const side of [-1, 1]) if (rng.chance(0.93)) queue.push({
         x: px, y: py, heading: along + side * (Math.PI / 2 + rng.range(-0.16, 0.16)), width: s.rank === 0 ? 6 : 4.5, rank: s.rank + 1, from: id });
     }
+  } };
+  grow();
+  // Lanes reach into whatever the main streets left empty, from the middle outward.
+  const gaps: [number, number][] = [], n = Math.ceil(radius / GAP);
+  for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) gaps.push([(i + rng.range(-0.3, 0.3)) * GAP, (j + rng.range(-0.3, 0.3)) * GAP]);
+  for (const [x, y] of gaps.filter((g) => Math.hypot(...g) < radius).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))) {
+    if (site.wet(x, y) || site.slope(x, y) > 0.45 || taken.near(x, y, GAP * 0.55, () => true)) continue;
+    const from = taken.near(x, y, 260, (m) => m.id >= 0);
+    if (!from) continue;
+    queue.push({ x: from.x, y: from.y, heading: Math.atan2(y - from.y, x - from.x), width: 4.5, rank: 1, from: from.id });
+    grow();
   }
 
   const monuments = placeMonuments(town, rng.fork("monuments"), site, taken, reached);
   const harbour = findHarbour(town, site, radius);
   const buildings = placeBuildings(town, rng.fork("buildings"), streets, site, taken, yearAt, harbour, radius);
-  return { radius, streets: streets.filter((s) => s.year < Infinity), bridges: bridges.filter((b) => b.year < Infinity), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, headings.length, site) };
+  const last = buildings[buildings.length - 1], edge = last ? Math.hypot(last.x, last.y) : 0;
+  return { radius, streets: streets.filter((s) => s.year < Infinity && (s.width === MAIN || Math.hypot(...s.points[0]!) < edge)), bridges: bridges.filter((b) => b.year < Infinity), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, headings.length, site) };
 }
 
 /** The far bank straight ahead, if the water is narrow enough to bridge. */
@@ -144,7 +159,7 @@ function placeBuildings(
           lots.push({ ...spot, height: rng.range(2.4, 3.4), year, cleared: since, kind: "hut" });
           if (town.ended !== null && since >= town.ended) { lots[lots.length - 1]!.cleared = undefined; continue; }
         }
-        const crowd = Math.exp(-r / (260 + radius * 0.22)) * Math.min(1, Math.max(0, (since + 4500) / 3500)), docks = harbour && Math.hypot(x - harbour[0], y - harbour[1]) < 130;
+        const crowd = Math.exp(-r / (260 + radius * 0.22)) * Math.min(1, Math.max(0, (since + 5400) / 3000)), docks = harbour && Math.hypot(x - harbour[0], y - harbour[1]) < 130;
         const kind: BuildingKind = docks && rng.chance(0.4) ? "warehouse" : crowd > 0.5 && rng.chance(0.6) ? "tenement" : rng.chance(0.03) ? "hall" : "house";
         const height = kind === "tenement" ? rng.range(8, 14) : kind === "hall" ? rng.range(7, 10) : rng.range(3.4, 5) + crowd * 4;
         lots.push({ ...spot, height, year: since, kind });
@@ -171,7 +186,8 @@ function raiseWalls(town: Settlement, rng: Rng, streets: Street[], mains: number
       if (!out) return [];
       return [Math.round(((Math.atan2(out[1], out[0]) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * count) % count];
     });
-    if (points.some(([x, y]) => !site.wet(x, y))) walls.push({ points, gates, year });
+    const breaks = points.flatMap(([x, y], i) => (site.wet(x, y) ? [i] : []));
+    if (breaks.length < count) walls.push({ points, gates, breaks, year });
   }
   return walls;
 }

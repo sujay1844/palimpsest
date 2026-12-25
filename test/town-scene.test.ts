@@ -5,7 +5,7 @@ import { sampleTown } from "./sample-town";
 
 const river: Site = { wet: (_, y) => Math.abs(y - 140) < 22, slope: () => 0.05 }, town = sampleTown(20_000);
 const roads = [0.3, 2.2, 4.1].map((a): Road => Array.from({ length: 80 }, (_, i) => [Math.cos(a) * (i + 1) * 70, Math.sin(a) * (i + 1) * 70]));
-const plan = planTown(town, roads, river, "s"), { lots, solid } = shapeTown(town, plan, (x) => 100 + x * 0.01);
+const plan = planTown(town, roads, river, "s"), { lots, solid } = shapeTown(town, plan, (x) => 100 + x * 0.01, "temperate");
 
 test("every building, wall and monument becomes finite geometry sitting on the ground", () => {
   expect(lots.reduce((s, l) => s + l.count, 0)).toBe(plan.buildings.length);

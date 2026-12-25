@@ -119,7 +119,7 @@ void main() {
   albedo *= 1.0 + 0.7 * patchy + (broad.b - 0.5) * 0.35;
   albedo = mix(albedo, albedo * vec3(1.25, 1.12, 0.8), smoothstep(0.45, 0.7, mid.a) * 0.4);
   float canopy = smoothstep(0.08, 0.5, trees);
-  vec3 crowns = mix(vec3(0.034, 0.066, 0.025), vec3(0.026, 0.050, 0.026), smoothstep(9.0, 3.0, mean)) * (1.0 + 0.5 * patchy);
+  vec3 crowns = mix(vec3(0.046, 0.080, 0.026), vec3(0.033, 0.058, 0.028), smoothstep(9.0, 3.0, mean)) * (1.0 + 0.5 * patchy);
   float tufted = mix(0.5, smoothstep(0.36, 0.6, fine.a * 0.7 + near.a * 0.3), 1.0 - smoothstep(6e3, 2e4, dist));
   albedo = mix(albedo, crowns * (0.4 + 0.7 * tufted), canopy * mix(0.5, 0.94, smoothstep(200.0, 2000.0, dist)));
   albedo *= 1.0 + closer * (fine.r - 0.5) * 0.9 + closest * ((tiny.g - 0.5) * 1.1 + (dust.r - 0.5) * 1.1);
@@ -149,13 +149,14 @@ void main() {
   if (brim < -0.004 && townNear((vMask - 0.5 / ${MASK}.0) * ${MASK}.0 / ${MASK - 1}.0, vLayer, town)) {
     vec3 away = up - town.site, east = normalize(vec3(town.site.z, 0.0, -town.site.x));
     vec2 q = vec2(dot(away, east), dot(away, cross(town.site, east))) * 1e6;
-    float r = length(q), ragged = (near.g - 0.5) * 0.22 + (mid.b - 0.5) * 0.5 + (wide.g - 0.5) * 0.35;
+    float r = length(q), ragged = (near.g - 0.5) * 0.25 + (mid.b - 0.5) * 0.9 + (wide.g - 0.5) * 1.1;
     float ploughed = (1.0 - smoothstep(0.86, 0.94, r / max(1.0, town.fields) + ragged)) * (1.0 - smoothstep(0.1, 0.16, slope + (near.r - 0.5) * 0.05)) * smoothstep(4.0, 8.0, mean + swing) * (1.0 - snow);
     float ripe = clamp(0.62 + 0.5 * uSeason * (up.y > 0.0 ? 1.0 : -1.0), 0.0, 1.0);
     if (ploughed > 0.0 && town.fields > 0.0) albedo = mix(albedo, ploughland(q, pixel, ripe) * (0.8 + 0.4 * near.b) * (1.0 + closer * (fine.r - 0.5) * 0.6 + closest * (tiny.g - 0.5) * 0.8), ploughed);
-    float paved = (1.0 - smoothstep(0.9, 1.06, r / town.streets + ragged * 0.35)) * (1.0 - 0.8 * snow);
+    float paved = (1.0 - smoothstep(0.9, 1.06, r / town.streets + ragged * 0.12)) * (1.0 - 0.8 * snow);
     vec3 roofs = mix(vec3(0.30, 0.17, 0.115), vec3(0.34, 0.29, 0.22), smoothstep(0.35, 0.65, fine.b * 0.5 + near.a * 0.5));
     vec3 trampled = vec3(0.215, 0.175, 0.125) * (0.85 + 0.3 * fine.b) * (1.0 + closest * (tiny.g - 0.5) * 0.7);
+    trampled = mix(trampled, crop(0.5, 0.0) * (0.7 + 0.6 * fine.g), smoothstep(0.47, 0.56, near.a * 0.6 + fine.a * 0.4) * 0.8 * smoothstep(4.0, 9.0, mean + swing) * smoothstep(0.15, 0.4, cover + 0.2));
     albedo = mix(albedo, mix(trampled, roofs, smoothstep(6e3, 1.4e4, dist)), paved * 0.92);
     glow = town.fields > 0.0 ? paved * smoothstep(0.03, -0.09, dot(up, uSun)) * (0.25 + 1.5 * smoothstep(0.5, 0.62, fine.r * 0.5 + near.g * 0.5)) : 0.0;
   }
@@ -177,7 +178,7 @@ void main() {
   vec3 night = vec3(0.35, 0.5, 1.0) * 0.0006 * uSunPower + moon;
   vec3 lit = albedo / PI * (sun * facing + sky * open + (sun * max(0.0, mu) + sky) * albedo * (1.0 - open) * 0.6 + night);
 
-  lit += vec3(1.0, 0.5, 0.17) * glow * mix(0.035, 0.32, smoothstep(2e3, 1.2e4, dist));
+  lit += vec3(1.0, 0.5, 0.17) * glow * 0.32 * smoothstep(4e3, 1.6e4, dist);
 
   // Where a road meets a river, a plank bridge carries it over.
   float river = lines.r * (1.0 - smoothstep(0.35, 0.75, trodden) * step(pixel, 60.0));

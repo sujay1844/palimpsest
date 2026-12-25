@@ -13,15 +13,15 @@ void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   float dark = smoothstep(0.06, -0.1, dot(up, uSun)) * smoothstep(2.0e4, 6.0e4, dist);
   if (glow <= 0.0 || dark <= 0.0 || dot(rel, up) > 0.0) return;
-  float shown = clamp(wide, 1.8, 14.0);
+  float shown = clamp(wide, 2.6, 16.0);
   // Smaller than a pixel, a town keeps its light but not its size; the eye is kinder to faint lights than arithmetic is.
-  vBright = dark * pow(min(1.0, wide / shown), 0.75);
+  vBright = dark * pow(min(1.0, wide / shown), 0.4);
   gl_PointSize = shown * uRatio;
   gl_Position = projectionMatrix * viewMatrix * vec4(rel * 0.985, 1.0);
 }`;
 const FRAG = /* glsl */ `
 in float vBright; out vec4 color;
-void main() { float r = length(gl_PointCoord - 0.5) * 2.0; color = vec4(vec3(1.0, 0.55, 0.2) * exp(-3.2 * r * r) * smoothstep(1.0, 0.7, r) * vBright * 2.4, 0.0); }`;
+void main() { float r = length(gl_PointCoord - 0.5) * 2.0; color = vec4(vec3(1.0, 0.55, 0.2) * exp(-3.2 * r * r) * smoothstep(1.0, 0.7, r) * vBright * 5.0, 1.0); }`;
 
 /** Every town's lamplight, as seen from far above the dark side. */
 export function createLights(view: View, towns: readonly Settlement[]) {
