@@ -3,6 +3,7 @@ import { AIR, LIGHT } from "./atmosphere";
 import { CLOUDS } from "./clouds";
 import { OVERLAY } from "./overlay";
 import { SHADOW } from "./shadow";
+import { WORKS } from "./works";
 
 export const TERRAIN_VERT = /* glsl */ `
 uniform highp usampler2DArray uVertices;
@@ -84,6 +85,7 @@ ${CLOUDS}
 ${SHADOW}
 const float CELL = ${CELL};
 ${OVERLAY}
+${WORKS}
 uniform samplerCube uGroundMap;
 uniform sampler2DArray uMasks;
 uniform vec3 uCamera, uCameraWrap, uSun, uMoon;
@@ -141,6 +143,25 @@ void main() {
   float snow = max(lasting, passing) * mix(1.0, lie, 0.92);
   albedo = mix(albedo, vec3(0.80, 0.84, 0.89) * (0.94 + 0.1 * near.r), snow);
 
+  vec4 lines = texture(uMasks, vec3(vMask, vLayer));
+  float pixel = dist * uPixel / max(0.25, abs(dot(view, up))), glow = 0.0;
+  Town town;
+  if (brim < -0.004 && townNear((vMask - 0.5 / ${MASK}.0) * ${MASK}.0 / ${MASK - 1}.0, vLayer, town)) {
+    vec3 away = up - town.site, east = normalize(vec3(town.site.z, 0.0, -town.site.x));
+    vec2 q = vec2(dot(away, east), dot(away, cross(town.site, east))) * 1e6;
+    float r = length(q), ragged = (near.g - 0.5) * 0.22 + (mid.b - 0.5) * 0.5 + (wide.g - 0.5) * 0.35;
+    float ploughed = (1.0 - smoothstep(0.86, 0.94, r / max(1.0, town.fields) + ragged)) * (1.0 - smoothstep(0.1, 0.16, slope + (near.r - 0.5) * 0.05)) * smoothstep(4.0, 8.0, mean + swing) * (1.0 - snow);
+    float ripe = clamp(0.62 + 0.5 * uSeason * (up.y > 0.0 ? 1.0 : -1.0), 0.0, 1.0);
+    if (ploughed > 0.0 && town.fields > 0.0) albedo = mix(albedo, ploughland(q, pixel, ripe) * (0.8 + 0.4 * near.b) * (1.0 + closer * (fine.r - 0.5) * 0.6 + closest * (tiny.g - 0.5) * 0.8), ploughed);
+    float paved = (1.0 - smoothstep(0.9, 1.06, r / town.streets + ragged * 0.35)) * (1.0 - 0.8 * snow);
+    vec3 roofs = mix(vec3(0.30, 0.17, 0.115), vec3(0.34, 0.29, 0.22), smoothstep(0.35, 0.65, fine.b * 0.5 + near.a * 0.5));
+    vec3 trampled = vec3(0.215, 0.175, 0.125) * (0.85 + 0.3 * fine.b) * (1.0 + closest * (tiny.g - 0.5) * 0.7);
+    albedo = mix(albedo, mix(trampled, roofs, smoothstep(6e3, 1.4e4, dist)), paved * 0.92);
+    glow = town.fields > 0.0 ? paved * smoothstep(0.03, -0.09, dot(up, uSun)) * (0.25 + 1.5 * smoothstep(0.5, 0.62, fine.r * 0.5 + near.g * 0.5)) : 0.0;
+  }
+  float trodden = lines.g * step(lines.b * 255.0, uYearCode + 0.5) * (uYearCode < lines.a * 255.0 ? 1.0 : 0.3) * step(brim, 0.0);
+  albedo = mix(albedo, vec3(0.27, 0.215, 0.145) * (0.8 + 0.4 * fine.a) * (1.0 + closest * (tiny.r - 0.5) * 0.5), trodden * (1.0 - 0.6 * snow) * 0.9);
+
   if (uOverlay > 0.0 && brim <= 0.0) albedo = overlaid(albedo, normalize(up + (broad.gbr - 0.5) * 0.014 + (wide.gbr - 0.5) * 0.0016 + (mid.gbr - 0.5) * 0.0004), dist);
 
   float mu = dot(up, uSun), h = max(0.0, height) * 1e-3;
@@ -156,7 +177,10 @@ void main() {
   vec3 night = vec3(0.35, 0.5, 1.0) * 0.0006 * uSunPower + moon;
   vec3 lit = albedo / PI * (sun * facing + sky * open + (sun * max(0.0, mu) + sky) * albedo * (1.0 - open) * 0.6 + night);
 
-  float river = texture(uMasks, vec3(vMask, vLayer)).r;
+  lit += vec3(1.0, 0.5, 0.17) * glow * mix(0.035, 0.32, smoothstep(2e3, 1.2e4, dist));
+
+  // Where a road meets a river, a plank bridge carries it over.
+  float river = lines.r * (1.0 - smoothstep(0.35, 0.75, trodden) * step(pixel, 60.0));
   float seaIce = smoothstep(-2.6, -4.4, seaWarmth + swing + patchy * 5.0), pack = smoothstep(-7.0, -11.0, seaWarmth + (now - mean) + patchy * 7.0);
   vec3 flood = sun * 1.0;
   vec3 stream = vec3(0.0);

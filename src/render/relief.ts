@@ -312,7 +312,7 @@ export function buildRelief(planet: Planet): ReliefData {
     }
     side[c] = sign * Math.min(2, Math.max(sign * wide[c]!, 0.12 - sign * others));
   }
-  const empty: Channels = { point: new Float64Array(0), level: new Float32Array(0), halfWidth: new Float32Array(0), flow: new Float32Array(0), river: new Int32Array(0), first: new Uint32Array(n + 1), segment: new Uint32Array(0) };
+  const empty: Channels = { point: new Float64Array(0), level: new Float32Array(0), halfWidth: new Float32Array(0), flow: new Float32Array(0), run: new Int32Array(0), first: new Uint32Array(n + 1), segment: new Uint32Array(0) };
   const data: ReliefData = { seed, elevation, rugged, dunes, side, lakeOf, lakeLevel: Float32Array.from(levels), channels: empty };
   return { ...data, channels: drawRivers(planet, new Relief(grid, data)) };
 }

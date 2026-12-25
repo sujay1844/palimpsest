@@ -1,19 +1,18 @@
-import type { ReliefData } from "../render/relief";
-import type { Planet, Progress } from "../sim/planet";
+import type { Progress } from "../sim/planet";
 import type { DriftMessage } from "./drift.worker";
 import DriftWorker from "./drift.worker?worker";
-import type { PlanetMessage } from "./planet.worker";
+import type { Grown, PlanetMessage } from "./planet.worker";
 import PlanetWorker from "./planet.worker?worker";
 import { revivePlanet } from "./transfer";
 
-/** Grows a planet off the main thread. */
-export function growInWorker(seed: string, progress: Progress = () => {}): Promise<{ planet: Planet; relief: ReliefData }> {
+/** Grows a world off the main thread. */
+export function growInWorker(seed: string, progress: Progress = () => {}): Promise<Grown> {
   const worker = new PlanetWorker();
-  return new Promise<{ planet: Planet; relief: ReliefData }>((resolve, reject) => {
+  return new Promise<Grown>((resolve, reject) => {
     worker.onerror = (e) => reject(new Error(e.message));
     worker.onmessage = ({ data }: MessageEvent<PlanetMessage>) => {
       if (data.kind === "progress") return progress(data.stage, data.share);
-      resolve({ planet: revivePlanet(data.planet), relief: data.relief });
+      resolve({ world: revivePlanet(data.world), relief: data.relief, works: data.works });
     };
     worker.postMessage(seed);
   }).finally(() => worker.terminate());

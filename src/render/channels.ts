@@ -1,20 +1,24 @@
 import { Rng } from "../core/rng";
+import type { Grid } from "../core/grid";
 import type { Planet } from "../sim/planet";
 import { RADIUS, type Relief } from "./relief";
 import { SlopeNoise } from "./slopenoise";
 
-/** River centrelines as one long run of points. Segment `s` joins points `s` and `s + 1` when both belong to the same `river`. */
-export interface Channels {
+/** Curves over the land as one long list of points. Segment `s` joins points `s` and `s + 1` when both belong to the same `run`. */
+export interface Lines {
   point: Float64Array;
+  run: Int32Array;
+  /** Segments that matter to cell `c` are `segment[first[c] .. first[c + 1]]`. */
+  first: Uint32Array;
+  segment: Uint32Array;
+}
+
+/** River centrelines. A run is one river, numbered by id; the arms of a delta count upward from `rivers.length`. */
+export interface Channels extends Lines {
   /** Water level in metres, half the channel's width in metres, and flow in cubic metres per second. */
   level: Float32Array;
   halfWidth: Float32Array;
   flow: Float32Array;
-  /** River id at each point; the arms of a delta count upward from `rivers.length`. */
-  river: Int32Array;
-  /** Segments that can shape the ground of cell `c` are `segment[first[c] .. first[c + 1]]`. */
-  first: Uint32Array;
-  segment: Uint32Array;
 }
 
 const STEPS = 24, DELTA_FLOW = 260;
@@ -35,7 +39,7 @@ export function drawRivers({ seed, grid, water, terrain: { elevation } }: Planet
     const p = centre(c), down = centre(flowTo[c]!), up = centre(cells[Math.min(i + 1, cells.length - 1)]!);
     place.set(c, unit([p[0] * 2 + down[0] + up[0], p[1] * 2 + down[1] + up[1], p[2] * 2 + down[2] + up[2]]));
   });
-  const point: number[] = [], level: number[] = [], halfWidth: number[] = [], flow: number[] = [], river: number[] = [];
+  const point: number[] = [], level: number[] = [], halfWidth: number[] = [], flow: number[] = [], run: number[] = [];
   const levelAt = new Map<number, number>();
 
   const meander = ([x, y, z]: Vec): Vec => {
@@ -57,7 +61,7 @@ export function drawRivers({ seed, grid, water, terrain: { elevation } }: Planet
           + (3 * p1.at[k] - p0.at[k] - 3 * p2.at[k] + p3.at[k]) * t3);
         const at = meander(unit([curve(0), curve(1), curve(2)])), q = p1.flow + (p2.flow - p1.flow) * t;
         relief.probe(...at, 3000, false);
-        point.push(...at); river.push(id); flow.push(q); halfWidth.push((riverWidth(q) / 2) * narrow);
+        point.push(...at); run.push(id); flow.push(q); halfWidth.push((riverWidth(q) / 2) * narrow);
         const shore = Math.max(relief.coarseGround, relief.coarseWater);
         level.push(shore <= 0 ? 0 : Math.max(floor, Math.min(p1.level + (p2.level - p1.level) * t, relief.coarseGround - 1), 0.05));
       }
@@ -83,9 +87,15 @@ export function drawRivers({ seed, grid, water, terrain: { elevation } }: Planet
     });
   }
 
-  const total = level.length, reach = relief.cell * 0.62 + 3200 / RADIUS, lists: number[][] = Array.from({ length: grid.count }, () => []);
-  for (let s = 0, hint = -1; s + 1 < total; s++) {
-    if (river[s] !== river[s + 1]) { hint = -1; continue; }
+  const lines = { point: Float64Array.from(point), run: Int32Array.from(run) };
+  return { ...lines, level: Float32Array.from(level), halfWidth: Float32Array.from(halfWidth), flow: Float32Array.from(flow), ...indexSegments(grid, lines, 3200) };
+}
+
+/** Lists, for every cell, the segments that come within `margin` metres of it. */
+export function indexSegments(grid: Grid, { point, run }: Pick<Lines, "point" | "run">, margin: number): Pick<Lines, "first" | "segment"> {
+  const cell = Math.sqrt((8 * Math.PI) / Math.sqrt(3) / grid.count), reach = cell * 0.62 + margin / RADIUS, lists: number[][] = Array.from({ length: grid.count }, () => []);
+  for (let s = 0, hint = -1; s + 1 < run.length; s++) {
+    if (run[s] !== run[s + 1]) { hint = -1; continue; }
     const x = (point[s * 3]! + point[s * 3 + 3]!) / 2, y = (point[s * 3 + 1]! + point[s * 3 + 4]!) / 2, z = (point[s * 3 + 2]! + point[s * 3 + 5]!) / 2;
     hint = grid.nearest(x, y, z, hint);
     lists[hint]!.push(s);
@@ -96,8 +106,5 @@ export function drawRivers({ seed, grid, water, terrain: { elevation } }: Planet
   }
   const first = new Uint32Array(grid.count + 1);
   lists.forEach((l, c) => { first[c + 1] = first[c]! + l.length; });
-  return {
-    point: Float64Array.from(point), level: Float32Array.from(level), halfWidth: Float32Array.from(halfWidth), flow: Float32Array.from(flow),
-    river: Int32Array.from(river), first, segment: Uint32Array.from(lists.flat()),
-  };
+  return { first, segment: Uint32Array.from(lists.flat()) };
 }

@@ -1,7 +1,8 @@
 import {
   CubeTexture, Data3DTexture, DataTexture, Frustum, LinearFilter, LinearMipmapLinearFilter, Matrix4, NearestFilter, RepeatWrapping, RGBAFormat, Scene,
-  UnsignedByteType, Vector2, Vector3, WebGLRenderer, type Object3D, type PerspectiveCamera,
+  UnsignedByteType, Vector2, Vector3, WebGLRenderer, type Object3D, type PerspectiveCamera, type Texture,
 } from "three";
+import type { Settlement } from "../sim/people";
 import type { Planet } from "../sim/planet";
 import { Crew } from "../worker/crew";
 import { paintAir, Painter, pass, target, type Uniforms } from "./atmosphere";
@@ -17,6 +18,7 @@ import { OVERCAST_FRAG } from "./shaders/plants";
 import { Terrain } from "./terrain";
 import { Vegetation } from "./vegetation";
 import { along, compass, dot, length, times, turn, unit, type Vec } from "./vec";
+import { Census, NO_WORKS, type Works } from "./works";
 
 export { buildRelief, createHeightAt, RADIUS, Relief, type ReliefData } from "./relief";
 export { compass, place, type Vec } from "./vec";
@@ -46,28 +48,29 @@ const smooth = (lo: number, hi: number, v: number) => { const t = Math.max(0, Ma
 export type View = Awaited<ReturnType<typeof createView>>;
 
 /** Opens a window on a planet. Resolves once there is something to see. */
-export async function createView(canvas: HTMLCanvasElement, planet: Planet, reliefData: ReliefData = buildRelief(planet)) {
+export async function createView(canvas: HTMLCanvasElement, planet: Planet, reliefData: ReliefData = buildRelief(planet), works: Works = NO_WORKS(planet.grid)) {
   const renderer = new WebGLRenderer({ canvas, antialias: false, reversedDepthBuffer: true, powerPreference: "high-performance", stencil: false, depth: false });
   renderer.autoClear = true;
   renderer.setClearColor(0, 0);
   renderer.info.autoReset = false;
-  const crew = new Crew({ grid: planet.grid, relief: reliefData, climate: planet.climate }), relief = new Relief(planet.grid, reliefData);
+  const crew = new Crew({ grid: planet.grid, relief: reliefData, climate: planet.climate, works }), relief = new Relief(planet.grid, reliefData);
   const painter = new Painter(renderer), air = paintAir(painter);
   const [faces, volume] = await Promise.all([Promise.all([0, 1, 2, 3, 4, 5].map((f) => crew.run("face", f))), crew.run("volume", planet.seed)]);
   const maps = { ground: cubeOf(faces, "ground", renderer), climate: cubeOf(faces, "climate", renderer), cells: cubeOf(faces, "cells", renderer, true) }, noise = noiseOf(volume);
 
-  const shadows = new Shadows(renderer), overlay = new Overlay(planet.grid);
+  const shadows = new Shadows(renderer), overlay = new Overlay(planet.grid), census = new Census(works.site);
   const shared = {
-    ...air.uniforms, ...shadows.uniforms, ...overlay.uniforms, uCellMap: { value: maps.cells }, uGroundMap: { value: maps.ground }, uClimateMap: { value: maps.climate }, uNoise: { value: noise },
+    ...air.uniforms, ...shadows.uniforms, ...overlay.uniforms, ...census.uniforms, uYear: { value: 0 }, uCellMap: { value: maps.cells }, uGroundMap: { value: maps.ground }, uClimateMap: { value: maps.climate }, uNoise: { value: noise },
     uCamera: { value: new Vector3() }, uCameraWrap: { value: new Vector3() }, uUp: { value: new Vector3() }, uHeight: { value: 0 },
     uSun: { value: new Vector3(0, 0, 1) }, uMoon: { value: new Vector3() }, uSunPower: { value: SUN_POWER }, uMoonlight: { value: 0 },
     uSeconds: { value: 0 }, uSeason: { value: 0 }, uCloudTime: { value: 0 }, uCloudiness: { value: 0.5 },
+    uOvercast: { value: null as Texture | null }, uCloudMap: { value: null as Texture | null },
   } satisfies Uniforms;
 
   // Cloud shadows on the plants, worked out once a frame rather than for every leaf.
   const overcast = target(new Vector2(128, 128)), shade = pass(OVERCAST_FRAG, shared), weather = new Weather(painter, shared);
-  Object.assign(shared, { uOvercast: { value: overcast.texture }, uCloudMap: { value: weather.map.texture } });
-  Object.assign(shade.uniforms, { uCloudMap: { value: weather.map.texture } });
+  shared.uOvercast.value = overcast.texture;
+  shared.uCloudMap.value = weather.map.texture;
   const scene = new Scene(), terrain = new Terrain(renderer, crew, shared), darkroom = new Darkroom(painter, shared), stars = createStars(planet.seed, renderer), plants = new Vegetation(crew, shared);
   scene.matrixWorldAutoUpdate = true;
   scene.add(stars, terrain.mesh, plants.group);
@@ -210,7 +213,7 @@ export async function createView(canvas: HTMLCanvasElement, planet: Planet, reli
   }
 
   const view = {
-    scene, camera, renderer,
+    scene, camera, renderer, crew, uniforms: shared,
     setTime(h: number) { hours = ((h % 24) + 24) % 24; },
     /** Sets the clock so that it is this hour at a place. */
     setLocalTime(h: number, p: ArrayLike<number> = rig.pose.at) { view.setTime(h - (Math.atan2(p[0]!, p[2]!) / (2 * Math.PI)) * 24); },
@@ -230,6 +233,8 @@ export async function createView(canvas: HTMLCanvasElement, planet: Planet, reli
     setOverlay(colours: Uint8Array | null, opacity = 0.7) { overlay.set(colours, opacity); },
     /** Fells the trees within `metres` of a place, for a town to stand there. Returns a way to let them grow back. */
     clear: (p: ArrayLike<number>, metres: number) => plants.clear(times(p, RADIUS + relief.heightAt(p[0]!, p[1]!, p[2]!)), metres),
+    /** Paints streets, fields, roads and lamplight as they were in a given year. */
+    setYear(towns: readonly Settlement[], year: number) { census.take(towns, year); },
     pick, project, anchor, release,
     heightAt: (p: ArrayLike<number>) => relief.heightAt(p[0]!, p[1]!, p[2]!),
     surfaceAt: (p: ArrayLike<number>) => relief.surfaceAt(p[0]!, p[1]!, p[2]!),
@@ -252,7 +257,7 @@ export async function createView(canvas: HTMLCanvasElement, planet: Planet, reli
     dispose() {
       cancelAnimationFrame(raf);
       layers.forEach((l) => l.dispose?.());
-      [rig, terrain, plants, shadows, overlay, overcast, shade, weather, darkroom, air, painter, crew, maps.ground, maps.climate, maps.cells, noise, stars.geometry, stars.material, renderer].forEach((d) => d.dispose());
+      [rig, terrain, plants, shadows, overlay, census, overcast, shade, weather, darkroom, air, painter, crew, maps.ground, maps.climate, maps.cells, noise, stars.geometry, stars.material, renderer].forEach((d) => d.dispose());
     },
   };
 

@@ -1,11 +1,12 @@
 import { Noise } from "../core/noise";
 import { Rng } from "../core/rng";
+import { radiusFor } from "./footprint";
 import { FIRST_YEAR, turnOf, YEARS_PER_TURN, type Settlement } from "../sim/people";
 
 export interface Street { points: [number, number][]; width: number; year: number }
 export type BuildingKind = "hut" | "house" | "tenement" | "hall" | "warehouse";
 /** Coordinates are metres east (x) and north (y) of the town's site. `angle` turns the building's front, counter-clockwise from east. */
-export interface Building { x: number; y: number; angle: number; width: number; depth: number; height: number; year: number; kind: BuildingKind; shade: number }
+export interface Building { x: number; y: number; angle: number; width: number; depth: number; height: number; year: number; /** Year it was cleared to build something better. */ cleared?: number; kind: BuildingKind; shade: number }
 export interface Wall { points: [number, number][]; gates: number[]; year: number }
 export interface Monument { x: number; y: number; angle: number; size: number; year: number; kind: Settlement["monuments"][number]["kind"]; name: string; cause: number }
 export interface Bridge { from: [number, number]; to: [number, number]; width: number; year: number }
@@ -14,29 +15,32 @@ export interface TownPlan { radius: number; streets: Street[]; bridges: Bridge[]
 /** The ground a town is laid out on. */
 export interface Site { wet(x: number, y: number): boolean; slope(x: number, y: number): number }
 
-const MAX_BUILDINGS = 14_000, STEP = 14, CORE = 26;
+const MAX_BUILDINGS = 18_000, STEP = 14, CORE = 26;
+/** Year from which huts begin to give way to houses. */
+const BRICK = -3800;
 
-/** Radius in metres that a population fills; big cities are packed more tightly than villages. */
-export const radiusFor = (population: number) => Math.sqrt(population / (0.0042 + 0.0011 * Math.log10(Math.max(10, population))) / Math.PI);
+/** A road out of town, as points in metres that start near the middle. */
+export type Road = [number, number][];
 
 /** Lays out everything a town ever built. Filter by year to see it at any moment of its life. */
-export function planTown(town: Settlement, roads: number[], site: Site, seed: string): TownPlan {
+export function planTown(town: Settlement, roads: Road[], site: Site, seed: string): TownPlan {
   const rng = new Rng(`${seed}/town${town.id}`), bend = new Noise(rng.fork("bend"));
   const reached = growth(town), peak = Math.max(...town.population), radius = radiusFor(peak);
   const yearAt = (r: number) => reached.find((g) => g.radius >= r)?.year ?? Infinity;
   const depth = 3 + Math.max(0, Math.round(Math.log2(radius / 350))), streets: Street[] = [], bridges: Bridge[] = [], taken = new Buckets(40);
 
-  const headings = roads.length > 0 ? spread(roads) : [rng.range(0, Math.PI)];
+  const trodden = spread(roads), headings = trodden.length > 0 ? trodden.map(headingOf) : [rng.range(0, Math.PI)];
   if (headings.length === 1) headings.push(headings[0]! + Math.PI + rng.range(-0.3, 0.3));
-  interface Seed { x: number; y: number; heading: number; width: number; rank: number; from: number }
-  const queue: Seed[] = headings.map((heading) => ({ x: Math.cos(heading) * CORE, y: Math.sin(heading) * CORE, heading, width: 9, rank: 0, from: -1 }));
+  interface Seed { x: number; y: number; heading: number; width: number; rank: number; from: number; road?: Road }
+  const queue: Seed[] = headings.map((heading, i) => ({ x: Math.cos(heading) * CORE, y: Math.sin(heading) * CORE, heading, width: 9, rank: 0, from: -1, road: trodden[i] }));
   while (queue.length > 0) {
     queue.sort((a, b) => b.rank * 160 + Math.hypot(b.x, b.y) - (a.rank * 160 + Math.hypot(a.x, a.y)));
     const s = queue.pop()!, points: [number, number][] = [[s.x, s.y]], id = streets.length;
     let { x, y, heading } = s, joined = false;
     const limit = s.rank === 0 ? radius * 1.12 : s.rank === 1 ? 190 + radius * 0.35 : 170;
     for (let run = 0; run < limit && !joined; run += STEP) {
-      heading += 0.16 * bend.at(x / 130, y / 130, s.rank * 7.7);
+      const ahead = s.road?.find((p) => Math.hypot(...p) > Math.hypot(x, y) + STEP * 1.5);
+      heading = ahead ? Math.atan2(ahead[1] - y, ahead[0] - x) : heading + 0.16 * bend.at(x / 130, y / 130, s.rank * 7.7);
       let nx = x + Math.cos(heading) * STEP, ny = y + Math.sin(heading) * STEP;
       if (s.rank < 2 && site.wet(nx, ny)) {
         const far = opposite(site, x, y, heading);
@@ -66,7 +70,7 @@ export function planTown(town: Settlement, roads: number[], site: Site, seed: st
 
   const monuments = placeMonuments(town, rng.fork("monuments"), site, taken, reached);
   const harbour = findHarbour(town, site, radius);
-  const buildings = placeBuildings(town, rng.fork("buildings"), streets, site, taken, yearAt, harbour);
+  const buildings = placeBuildings(town, rng.fork("buildings"), streets, site, taken, yearAt, harbour, radius);
   return { radius, streets: streets.filter((s) => s.year < Infinity), bridges: bridges.filter((b) => b.year < Infinity), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, headings.length, site) };
 }
 
@@ -92,10 +96,12 @@ function growth(town: Settlement): { year: number; radius: number }[] {
   return steps;
 }
 
-/** Drops road headings that would leave town almost side by side. */
-function spread(roads: number[]): number[] {
-  const kept: number[] = [];
-  for (const a of roads) if (kept.every((b) => Math.cos(a - b) < 0.8)) kept.push(a);
+const headingOf = (road: Road) => { const [x, y] = road.find((p) => Math.hypot(...p) > CORE * 3) ?? road[road.length - 1]!; return Math.atan2(y, x); };
+
+/** Drops roads that would leave town almost side by side. */
+function spread(roads: Road[]): Road[] {
+  const kept: Road[] = [];
+  for (const a of roads) if (a.length > 0 && kept.every((b) => Math.cos(headingOf(a) - headingOf(b)) < 0.8)) kept.push(a);
   return kept;
 }
 
@@ -114,7 +120,7 @@ function placeMonuments(town: Settlement, rng: Rng, site: Site, taken: Buckets, 
 }
 
 function placeBuildings(
-  town: Settlement, rng: Rng, streets: Street[], site: Site, taken: Buckets, yearAt: (r: number) => number, harbour: [number, number] | null,
+  town: Settlement, rng: Rng, streets: Street[], site: Site, taken: Buckets, yearAt: (r: number) => number, harbour: [number, number] | null, radius: number,
 ): Building[] {
   const lots: Building[] = [];
   for (const street of streets) for (const side of [-1, 1]) {
@@ -131,10 +137,17 @@ function placeBuildings(
         if (taken.near(x, y, Math.min(width, depth) * 0.5, () => true)) continue;
         taken.add({ x, y, id: -2, r: Math.max(width, depth) * 0.42 });
         const fire = town.burned.find((y0) => y0 >= first && rng.chance(0.4)), year = (fire ?? first) + Math.floor(rng.range(0, 25));
-        const crowd = Math.exp(-r / 420) * Math.min(1, Math.max(0, (year + 4500) / 3500)), docks = harbour && Math.hypot(x - harbour[0], y - harbour[1]) < 130;
-        const kind: BuildingKind = docks && rng.chance(0.4) ? "warehouse" : year < -3600 ? "hut" : crowd > 0.55 && rng.chance(0.6) ? "tenement" : rng.chance(0.03) ? "hall" : "house";
-        const height = kind === "hut" ? rng.range(2.4, 3.4) : kind === "tenement" ? rng.range(8, 14) : kind === "hall" ? rng.range(7, 10) : rng.range(3.4, 5) + crowd * 4;
-        lots.push({ x, y, angle: along + (side > 0 ? 0 : Math.PI), width, depth, height, year, kind, shade: rng.next() });
+        const spot = { x, y, angle: along + (side > 0 ? 0 : Math.PI), width, depth, shade: rng.next() };
+        let since = year;
+        if (year < BRICK) {
+          since = BRICK + Math.floor(rng.range(0, 1500));
+          lots.push({ ...spot, height: rng.range(2.4, 3.4), year, cleared: since, kind: "hut" });
+          if (town.ended !== null && since >= town.ended) { lots[lots.length - 1]!.cleared = undefined; continue; }
+        }
+        const crowd = Math.exp(-r / (260 + radius * 0.22)) * Math.min(1, Math.max(0, (since + 4500) / 3500)), docks = harbour && Math.hypot(x - harbour[0], y - harbour[1]) < 130;
+        const kind: BuildingKind = docks && rng.chance(0.4) ? "warehouse" : crowd > 0.5 && rng.chance(0.6) ? "tenement" : rng.chance(0.03) ? "hall" : "house";
+        const height = kind === "tenement" ? rng.range(8, 14) : kind === "hall" ? rng.range(7, 10) : rng.range(3.4, 5) + crowd * 4;
+        lots.push({ ...spot, height, year: since, kind });
       }
       skip -= length;
     }

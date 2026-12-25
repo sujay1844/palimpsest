@@ -3,6 +3,7 @@ import { Rng } from "../src/core/rng";
 import { onFace, patchSize, toFace } from "../src/render/cube";
 import { buildPatch, QUADS, TEXELS_PER_VERTEX, VERTS, type PatchData, type PatchKey } from "../src/render/patch";
 import { buildRelief, createHeightAt, RADIUS, Relief } from "../src/render/relief";
+import { NO_WORKS } from "../src/render/works";
 import { reviveGrid } from "../src/worker/transfer";
 import { growPlanet } from "../src/sim/planet";
 
@@ -48,7 +49,7 @@ test("points on a cube face map back to where they came from", () => {
 test("patches either side of a cube edge meet exactly", () => {
   const level = 5, n = 2 ** level, rim: { point: number[]; face: number }[] = [];
   for (let face = 0; face < 6; face++) for (const [i, j, along] of [[0, 9, "col0"], [n - 1, 9, "col1"], [9, 0, "row0"], [9, n - 1, "row1"], [0, n - 10, "col0"], [n - 1, n - 10, "col1"], [n - 10, 0, "row0"], [n - 10, n - 1, "row1"]] as const) {
-    const patch = buildPatch(relief, { face, level, i, j });
+    const patch = buildPatch(relief, NO_WORKS(grid), { face, level, i, j });
     for (let k = 0; k <= QUADS; k++) rim.push({ face, point: along === "col0" ? vertex(patch, k, 0) : along === "col1" ? vertex(patch, k, QUADS) : along === "row0" ? vertex(patch, 0, k) : vertex(patch, QUADS, k) });
   }
   for (const { point, face } of rim) {
@@ -60,13 +61,13 @@ test("patches either side of a cube edge meet exactly", () => {
 test("a patch fully melted lies on its parent, and the finest mesh stands on heightAt", () => {
   const [u, v] = toFace(4, 0.2, 0.3, 0.9), at = (level: number, face: number, a: number, b: number): PatchKey => ({ face, level, i: Math.floor(((a + 1) / 2) * 2 ** level), j: Math.floor(((b + 1) / 2) * 2 ** level) });
   for (const level of [4, 8, 12]) {
-    const child = at(level, 4, u, v), parent = { ...child, level: level - 1, i: child.i >> 1, j: child.j >> 1 }, small = buildPatch(relief, child), large = buildPatch(relief, parent);
+    const child = at(level, 4, u, v), parent = { ...child, level: level - 1, i: child.i >> 1, j: child.j >> 1 }, small = buildPatch(relief, NO_WORKS(grid), child), large = buildPatch(relief, NO_WORKS(grid), parent);
     for (let r = 0; r <= QUADS; r += 2) for (let c = 0; c <= QUADS; c += 2) {
       const over = vertex(large, r / 2 + (child.j & 1) * (QUADS / 2), c / 2 + (child.i & 1) * (QUADS / 2));
       expect(apart(vertex(small, r, c, true), over)).toBeLessThan(Math.max(0.05, patchSize(level) * 1e-6));
     }
   }
-  const key = at(15, 4, u, v), fine = buildPatch(relief, key), span = 2 / 2 ** 15;
+  const key = at(15, 4, u, v), fine = buildPatch(relief, NO_WORKS(grid), key), span = 2 / 2 ** 15;
   for (let r = 0; r <= QUADS; r += 7) for (let c = 0; c <= QUADS; c += 7) {
     const p = onFace(4, -1 + (key.i + c / QUADS) * span, -1 + (key.j + r / QUADS) * span) as [number, number, number];
     expect(Math.abs(Math.hypot(...vertex(fine, r, c)) - RADIUS - relief.surfaceAt(...p))).toBeLessThan(0.35);

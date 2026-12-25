@@ -1,6 +1,10 @@
+import { createTowns } from "./city";
+import { createLights } from "./city/lights";
 import { createView } from "./render";
-import { growInWorker, watchDrift } from "./worker/grow";
 import { showGenesis } from "./render/genesis";
+import { startUi } from "./ui";
+import { etymologist } from "./ui/etymology";
+import { growInWorker, watchDrift } from "./worker/grow";
 
 const seed = new URLSearchParams(location.search).get("seed") ?? "palimpsest";
 const canvas = document.querySelector<HTMLCanvasElement>("#planet")!, root = document.querySelector<HTMLElement>("#ui")!;
@@ -8,13 +12,20 @@ const canvas = document.querySelector<HTMLCanvasElement>("#planet")!, root = doc
 async function start(): Promise<void> {
   const genesis = showGenesis(document.querySelector<HTMLElement>("#genesis")!);
   watchDrift(seed).then(genesis.drift, console.error);
-  const { planet, relief } = await growInWorker(seed, genesis.progress), view = await createView(canvas, planet, relief);
+  const { world, relief, works } = await growInWorker(seed, genesis.progress), view = await createView(canvas, world, relief, works);
+  const { grid, history: { settlements } } = world, towns = createTowns(view, settlements, (p) => grid.nearest(p[0]!, p[1]!, p[2]!), works), lights = createLights(view, settlements);
   await genesis.finish();
-  startUi(view, planet, root);
+  const store = startUi(root, canvas, view, world, etymologist(world));
+  store.subscribe(({ year }, before) => {
+    if (year === before.year && year === shown) return;
+    shown = year;
+    view.setYear(settlements, year);
+    towns.setYear(year);
+    lights.setYear(year);
+  });
+  Object.assign(window, { __world: world, __towns: towns, __store: store });
 }
-
-/** The interface goes here: `view` is running and `planet` is complete. */
-function startUi(_view: Awaited<ReturnType<typeof createView>>, _planet: Awaited<ReturnType<typeof growInWorker>>["planet"], _root: HTMLElement): void {}
+let shown = NaN;
 
 start().catch((error: unknown) => {
   console.error(error);

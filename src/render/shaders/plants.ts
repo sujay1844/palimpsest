@@ -3,7 +3,7 @@ import { CLOUDS } from "./clouds";
 import { SHADOW } from "./shadow";
 
 /** Maps the ground around the camera, in metres relative to it, onto the little map of cloud shadows. */
-const OVERCAST = /* glsl */ `
+export const OVERCAST = /* glsl */ `
 const float SPAN = 16000.0;
 void level(vec3 up, out vec3 east, out vec3 north) { east = normalize(vec3(up.z, 0.0, -up.x)); north = cross(up, east); }
 vec2 overcastAt(vec3 rel, vec3 up) { vec3 e, n; level(up, e, n); return vec2(dot(rel, e), dot(rel, n)) / SPAN + 0.5; }

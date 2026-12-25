@@ -1,4 +1,5 @@
 import { type Realm, type Sim, type Town } from "./state";
+import { abandon } from "./towns";
 
 const pair = (a: number, b: number) => `${Math.min(a, b)}:${Math.max(a, b)}`;
 const alive = (r: Realm) => r.ended === null;
@@ -148,6 +149,9 @@ function seize(sim: Sim, t: Town, victor: Realm, loser: Realm, war: number): voi
   if (sacked) t.burned.push(sim.year);
   transfer(sim, t, victor.id);
   sim.vex(t, cause, 60);
+  if (sacked && t.pop > 900 && sim.rng.chance(0.07)) abandon(sim, t, {
+    title: `${sim.name(t)} is wiped from the map`, text: `${victor.name} pulled down what the fire had left, sold the living and forbade anyone to build there again.`, cause,
+  });
 }
 
 function build(sim: Sim, r: Realm): void {

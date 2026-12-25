@@ -1,9 +1,13 @@
 import { onFace, patchSize, toFace } from "./cube";
+import type { Lines } from "./channels";
 import { RADIUS, type Relief } from "./relief";
+import type { Works } from "./works";
 
-/** Quads along a patch edge (even, so a parent's vertices are a subset of its children's) and texels along its river mask. */
-export const QUADS = 48, MASK = 128;
+/** Quads along a patch edge (even, so a parent's vertices are a subset of its children's) and texels along its map of rivers and roads and its map of towns. */
+export const QUADS = 48, MASK = 128, PLOTS = 64;
 export const VERTS = QUADS + 1, TEXELS_PER_VERTEX = 3;
+/** Half the width of a road, in metres. */
+const ROAD = 2.6;
 const PAD = 2, ROW = VERTS + PAD * 2;
 
 export interface PatchKey { face: number; level: number; i: number; j: number }
@@ -18,8 +22,10 @@ export interface PatchData {
   open: boolean;
   /** RGBA32UI texels, `VERTS * TEXELS_PER_VERTEX` wide: position and normal, morph offset and normal, then shore, height and hollowness. */
   vertices: Uint32Array<ArrayBuffer>;
-  /** River coverage, or null where no river runs. */
+  /** RGBA: coverage by rivers and by roads, and when the road opened and closed. Null where there is neither. */
   mask: Uint8Array<ArrayBuffer> | null;
+  /** Low and high byte of the nearest town's number, or null in the wilds. */
+  plots: Uint8Array<ArrayBuffer> | null;
 }
 
 export const vertexSpacing = (level: number) => patchSize(level) / QUADS;
@@ -48,7 +54,7 @@ function normalAt(at: Float64Array, row: number, col: number, step: number, out:
 }
 
 /** Builds one terrain patch along with the shape its parent has there, so the two can melt into each other. */
-export function buildPatch(relief: Relief, { face, level, i, j }: PatchKey): PatchData {
+export function buildPatch(relief: Relief, works: Works, { face, level, i, j }: PatchKey): PatchData {
   const span = 2 / 2 ** level, u0 = -1 + i * span, v0 = -1 + j * span, step = span / QUADS, spacing = vertexSpacing(level);
   const mid = onFace(face, u0 + span / 2, v0 + span / 2);
   let low = Infinity, high = -Infinity, open = true;
@@ -95,48 +101,69 @@ export function buildPatch(relief: Relief, { face, level, i, j }: PatchKey): Pat
     // Hollows and crests, in units of the vertex spacing.
     floats[o2 + 3] = (fine[k - 2]! + fine[k + 2]! + fine[k - 2 * ROW]! + fine[k + 2 * ROW]! - 4 * fine[k]!) / spacing;
   }
-  return { centre, radius: Math.sqrt(radius), low, high, open, vertices, mask: paintRivers(relief, face, level, u0, v0, span, mid) };
+  return { centre, radius: Math.sqrt(radius), low, high, open, vertices, mask: paintLines(relief, works, face, level, u0, v0, span, mid), plots: findTowns(relief, works, face, u0, v0, span) };
 }
 
-/** Draws the rivers of a patch as soft lines, never thinner than a texel but fainter instead, so they shine from orbit. */
-function paintRivers(relief: Relief, face: number, level: number, u0: number, v0: number, span: number, mid: ArrayLike<number>): Uint8Array<ArrayBuffer> | null {
-  const { point, river, halfWidth, first, segment } = relief.data.channels, texel = patchSize(level) / (MASK - 1);
-  const reach = patchSize(level) / RADIUS + 0.004, cos = Math.cos(Math.min(Math.PI, reach));
+/** Draws the rivers and roads of a patch as soft lines, never thinner than a texel but fainter instead, so they shine from orbit. */
+function paintLines(relief: Relief, works: Works, face: number, level: number, u0: number, v0: number, span: number, mid: ArrayLike<number>): Uint8Array<ArrayBuffer> | null {
+  const { channels } = relief.data, { roads, opened, closed } = works, texel = patchSize(level) / (MASK - 1), reach = patchSize(level) / RADIUS + 0.004, cos = Math.cos(Math.min(Math.PI, reach));
   let mask: Uint8Array<ArrayBuffer> | null = null;
-  const stroke = (s: number) => {
-    if (river[s] !== river[s + 1]) return;
+  const stroke = ({ point, run }: Lines, s: number, halfWidth: number, dab: (mask: Uint8Array, texel: number, ink: number) => void) => {
+    if (run[s] !== run[s + 1]) return;
     const x = point[s * 3]!, y = point[s * 3 + 1]!, z = point[s * 3 + 2]!;
     if (x * mid[0]! + y * mid[1]! + z * mid[2]! < cos) return;
-    const wide = halfWidth[s]! / texel, half = Math.max(0.62, wide), ink = Math.min(1, wide / 0.62) ** 0.36, pad = half + 1.5;
+    const wide = halfWidth / texel, half = Math.max(0.62, wide), ink = Math.min(1, wide / 0.62) ** 0.36, pad = half + 1.5;
     if (ink < 0.16) return;
     const a = toFace(face, x, y, z), b = toFace(face, point[s * 3 + 3]!, point[s * 3 + 4]!, point[s * 3 + 5]!);
     const ax = ((a[0] - u0) / span) * (MASK - 1), ay = ((a[1] - v0) / span) * (MASK - 1), bx = ((b[0] - u0) / span) * (MASK - 1), by = ((b[1] - v0) / span) * (MASK - 1);
     const x0 = Math.max(0, Math.ceil(Math.min(ax, bx) - pad)), x1 = Math.min(MASK - 1, Math.floor(Math.max(ax, bx) + pad));
     const y0 = Math.max(0, Math.ceil(Math.min(ay, by) - pad)), y1 = Math.min(MASK - 1, Math.floor(Math.max(ay, by) + pad));
     if (!(x0 <= x1 && y0 <= y1)) return;
-    mask ??= new Uint8Array(MASK * MASK);
+    mask ??= new Uint8Array(MASK * MASK * 4);
     const ex = bx - ax, ey = by - ay, len = ex * ex + ey * ey || 1e-9;
     for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
       const t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / len)), d = Math.hypot(px - ax - ex * t, py - ay - ey * t);
-      const cover = Math.max(0, Math.min(1, half + 0.5 - d)) * ink * 255;
-      if (cover > mask[py * MASK + px]!) mask[py * MASK + px] = cover;
+      if (d < pad) dab(mask, (py * MASK + px) * 4, Math.max(0, Math.min(1, half + 0.5 - d)) * ink * 255);
     }
   };
+  const river = (s: number) => stroke(channels, s, channels.halfWidth[s]!, (m, k, ink) => { m[k] = Math.max(m[k]!, ink); });
+  // Texels just beside a road learn its dates too, so that blending never mixes in a road that was always there.
+  const road = (s: number) => stroke(roads, s, ROAD, (m, k, ink) => { if (ink > m[k + 1]! || m[k + 2] === 0) { m[k + 1] = ink; m[k + 2] = opened[roads.run[s]!]!; m[k + 3] = closed[roads.run[s]!]!; } });
   if (level < 6) {
-    for (let s = 0; s + 1 < river.length; s++) stroke(s);
+    for (let s = 0; s + 1 < channels.run.length; s++) river(s);
     return mask;
   }
-  const seen = new Set<number>();
-  const { grid } = relief, stack = [grid.nearest(mid[0]!, mid[1]!, mid[2]!)], visited = new Set(stack);
-  while (stack.length) {
-    const c = stack.pop()!;
-    for (let k = first[c]!; k < first[c + 1]!; k++) seen.add(segment[k]!);
+  const { grid } = relief, stack = [grid.nearest(mid[0]!, mid[1]!, mid[2]!)], visited = new Set(stack), near = Math.cos(reach + relief.cell);
+  for (let n = 0; n < stack.length; n++) {
+    const c = stack[n]!;
     for (let k = 0; k < grid.degree[c]!; k++) {
       const m = grid.nbr[c * 6 + k]!;
-      if (visited.has(m) || grid.dot(m, mid[0]!, mid[1]!, mid[2]!) < Math.cos(reach + relief.cell)) continue;
+      if (visited.has(m) || grid.dot(m, mid[0]!, mid[1]!, mid[2]!) < near) continue;
       visited.add(m); stack.push(m);
     }
   }
-  seen.forEach(stroke);
+  const crossing = ({ first, segment }: Lines) => new Set(stack.flatMap((c) => [...segment.subarray(first[c]!, first[c + 1]!)]));
+  crossing(channels).forEach(river);
+  [...crossing(roads)].sort((a, b) => a - b).forEach(road);
   return mask;
+}
+
+/** Number of the nearest town, plus one, at each spot of a patch; or null where no town was ever near. */
+function findTowns({ grid }: Relief, { site, first, near }: Works, face: number, u0: number, v0: number, span: number): Uint8Array<ArrayBuffer> | null {
+  if (site.length === 0) return null;
+  const plots = new Uint8Array(PLOTS * PLOTS * 2);
+  let found = false, hint = -1;
+  for (let j = 0, k = 0; j < PLOTS; j++) for (let i = 0; i < PLOTS; i++, k += 2) {
+    const [x, y, z] = onFace(face, u0 + ((i + 0.5) / PLOTS) * span, v0 + ((j + 0.5) / PLOTS) * span) as [number, number, number];
+    hint = grid.nearest(x, y, z, hint);
+    let best = -1, most = -1;
+    for (let n = first[hint]!; n < first[hint + 1]!; n++) {
+      const t = near[n]!, d = x * site[t * 3]! + y * site[t * 3 + 1]! + z * site[t * 3 + 2]!;
+      if (d > most) { most = d; best = t; }
+    }
+    if (best < 0) continue;
+    found = true;
+    plots[k] = (best + 1) & 255; plots[k + 1] = (best + 1) >> 8;
+  }
+  return found ? plots : null;
 }

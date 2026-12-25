@@ -116,7 +116,9 @@ function colonise(sim: Sim, t: Town): boolean {
   return true;
 }
 
-export function abandon(sim: Sim, t: Town): void {
+/** Empties a town. With a `doom`, the end came at once and no one dares to build there again. */
+export function abandon(sim: Sim, t: Town, doom?: { title: string; text: string; cause: number }): void {
+  if (doom) sim.land.sites[t.cell] = undefined;
   t.ended = sim.year;
   for (const c of t.fields) if (sim.claimed[c] === t.id) sim.claimed[c] = -1;
   sim.townAt.delete(t.cell);
@@ -127,8 +129,8 @@ export function abandon(sim: Sim, t: Town): void {
     other.links = other.links.filter((k) => k.to !== t.id);
   }
   t.links = [];
-  sim.record("ruin", t.cell, `${sim.name(t)} is abandoned`,
-    "The last families left with what they could carry. Wind and roots began taking the walls apart.", [sim.recentTrouble(t), t.cause]);
+  sim.record("ruin", t.cell, doom?.title ?? `${sim.name(t)} is abandoned`,
+    doom?.text ?? "The last families left with what they could carry. Wind and roots began taking the walls apart.", [doom?.cause ?? sim.recentTrouble(t), t.cause]);
 }
 
 /** Paths harden into roads and sea lanes once the towns at both ends are worth visiting. */

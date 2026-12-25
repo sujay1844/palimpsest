@@ -1,4 +1,12 @@
+import { BIOMES } from "../climate";
 import type { Sim, Town } from "./state";
+import { abandon } from "./towns";
+
+const DRY = new Set(["desert", "cold desert", "steppe", "savanna", "mediterranean"]);
+/** How near a great eruption buries a town, in radians. */
+const BURIAL = 0.07;
+/** While towns are this rare, fate spares them. */
+const FEW = 40;
 
 interface Spell { centre: number; radius: number; until: number; harshness: number }
 
@@ -10,8 +18,9 @@ export class Fate {
 
   constructor(private readonly sim: Sim) {}
 
-  turn(living: Town[]): void {
-    this.weather(living);
+  turn(before: Town[]): void {
+    this.weather(before);
+    const living = before.filter((t) => t.ended === null);
     this.sickness(living);
     this.believe(living);
     this.assimilate(living);
@@ -19,13 +28,19 @@ export class Fate {
   }
 
   private weather(living: Town[]): void {
-    const { sim } = this, { grid, tectonics, chronicle, terrain } = sim.planet;
+    const { sim } = this, { grid, tectonics, chronicle, terrain, climate } = sim.planet;
     this.spells = this.spells.filter((s) => s.until > sim.year);
     if (sim.rng.chance(0.11)) {
       const town = sim.rng.pick(living);
       const cause = sim.record("drought", town.cell, "The rains fail", "The wet winds shifted a few degrees and stayed there. Wells went dry one after another.",
         [sim.land.causeOf(town.cell, "soil")]);
-      this.strike({ centre: town.cell, radius: sim.rng.range(0.12, 0.38), until: sim.year + 10 * (2 + sim.rng.int(4)), harshness: sim.rng.range(0.3, 0.65) }, cause, living);
+      const spell = { centre: town.cell, radius: sim.rng.range(0.12, 0.38), until: sim.year + 10 * (2 + sim.rng.int(4)), harshness: sim.rng.range(0.3, 0.65) };
+      this.strike(spell, cause, living);
+      const parched = living.filter((t) => t.pop > 900 && grid.angle(t.cell, town.cell) < spell.radius && DRY.has(BIOMES[climate.biome[t.cell]!]!));
+      if (parched.length > 0 && living.length > FEW && sim.rng.chance(0.4)) {
+        const lost = sim.rng.pick(parched);
+        abandon(sim, lost, { title: `The last well in ${sim.name(lost)} runs dry`, text: "The city emptied in a single season. Sand came in through the gates and nobody was left to sweep it out.", cause });
+      }
     }
     if (sim.rng.chance(0.014)) {
       const spot = sim.rng.pick(tectonics.hotspots), [x, y, z] = [0, 1, 2].map((k) => tectonics.grid.pos[spot.cell * 3 + k]!) as [number, number, number];
@@ -35,6 +50,9 @@ export class Fate {
         text: `A volcano over an ancient plume blew itself apart. Ash dimmed the sun across half the world and summers failed.${under}`,
       });
       this.strike({ centre: cell, radius: 1.2, until: sim.year + 20, harshness: 0.4 }, cause, living);
+      for (const t of living.length > FEW ? living : []) if (t.pop > 300 && t.ended === null && grid.angle(t.cell, cell) < BURIAL) {
+        abandon(sim, t, { title: `Ash buries ${sim.name(t)}`, text: "It fell for two days and a night, deeper than the rooftops. Those who stayed to guard their houses are in them still.", cause });
+      }
     }
     if (this.overcast) sim.weather.fill(1);
     this.overcast = this.spells.length > 0;

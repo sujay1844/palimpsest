@@ -1,11 +1,11 @@
 import {
-  DataArrayTexture, DynamicDrawUsage, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, RedFormat,
+  DataArrayTexture, DynamicDrawUsage, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, RGFormat, RGBAFormat,
   RGBAIntegerFormat, ShaderMaterial, Sphere, UnsignedByteType, UnsignedIntType, Uint32BufferAttribute, Float32BufferAttribute, Vector3, type Frustum, type WebGLRenderer,
 } from "three";
 import type { Crew } from "../worker/crew";
 import type { Uniforms } from "./atmosphere";
 import { patchSize } from "./cube";
-import { MASK, QUADS, TEXELS_PER_VERTEX, VERTS, vertexSpacing, type PatchData, type PatchKey } from "./patch";
+import { MASK, PLOTS, QUADS, TEXELS_PER_VERTEX, VERTS, vertexSpacing, type PatchData, type PatchKey } from "./patch";
 import { RADIUS } from "./relief";
 import { TERRAIN_FRAG, TERRAIN_VERT } from "./shaders/terrain";
 
@@ -41,7 +41,8 @@ export class Terrain {
   private readonly free: number[];
   private readonly vertices: DataArrayTexture;
   private readonly masks: DataArrayTexture;
-  private readonly blank = new Uint8Array(MASK * MASK);
+  private readonly plots: DataArrayTexture;
+  private readonly blank = new Uint8Array(MASK * MASK * 4);
   private readonly origin: InstancedBufferAttribute;
   private readonly info: InstancedBufferAttribute;
   private readonly skirt: InstancedBufferAttribute;
@@ -56,8 +57,10 @@ export class Terrain {
     this.vertices = new DataArrayTexture(null, VERTS * TEXELS_PER_VERTEX, VERTS, layers);
     Object.assign(this.vertices, { format: RGBAIntegerFormat, type: UnsignedIntType, internalFormat: "RGBA32UI", minFilter: NearestFilter, magFilter: NearestFilter });
     this.masks = new DataArrayTexture(null, MASK, MASK, layers);
-    Object.assign(this.masks, { format: RedFormat, type: UnsignedByteType, minFilter: LinearFilter, magFilter: LinearFilter, unpackAlignment: 1 });
-    for (const t of [this.vertices, this.masks]) {
+    Object.assign(this.masks, { format: RGBAFormat, type: UnsignedByteType, minFilter: LinearFilter, magFilter: LinearFilter });
+    this.plots = new DataArrayTexture(null, PLOTS, PLOTS, layers);
+    Object.assign(this.plots, { format: RGFormat, type: UnsignedByteType, minFilter: NearestFilter, magFilter: NearestFilter, unpackAlignment: 1 });
+    for (const t of [this.vertices, this.masks, this.plots]) {
       t.source.dataReady = false;
       t.needsUpdate = true;
       renderer.initTexture(t);
@@ -67,7 +70,7 @@ export class Terrain {
     this.skirt = new InstancedBufferAttribute(new Float32Array(layers), 1).setUsage(DynamicDrawUsage);
     const material = new ShaderMaterial({
       glslVersion: GLSL3, vertexShader: TERRAIN_VERT, fragmentShader: TERRAIN_FRAG,
-      uniforms: { ...uniforms, uVertices: { value: this.vertices }, uMasks: { value: this.masks } },
+      uniforms: { ...uniforms, uVertices: { value: this.vertices }, uMasks: { value: this.masks }, uPlots: { value: this.plots } },
     });
     this.mesh = new Mesh(this.sheet(), material);
     this.mesh.frustumCulled = false;
@@ -153,8 +156,9 @@ export class Terrain {
     if (layer === undefined) return;
     this.upload(this.vertices, layer, data.vertices);
     this.upload(this.masks, layer, data.mask ?? this.blank);
+    this.upload(this.plots, layer, data.plots ?? this.blank.subarray(0, PLOTS * PLOTS * 2));
     // The GPU has its copy now; keep only what the quadtree reads.
-    this.nodes.set(key, { ...at, key, layer, data: { ...data, vertices: new Uint32Array(0), mask: null }, seen: this.frame, splitAt: 0, splitFrame: -2 });
+    this.nodes.set(key, { ...at, key, layer, data: { ...data, vertices: new Uint32Array(0), mask: null, plots: null }, seen: this.frame, splitAt: 0, splitFrame: -2 });
   }
 
   private evict(): number | undefined {
@@ -172,7 +176,7 @@ export class Terrain {
     this.renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     this.renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     this.renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, words ? 4 : 1);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, words ? gl.RGBA_INTEGER : gl.RED, words ? gl.UNSIGNED_INT : gl.UNSIGNED_BYTE, data);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, words ? gl.RGBA_INTEGER : texture === this.plots ? gl.RG : gl.RGBA, words ? gl.UNSIGNED_INT : gl.UNSIGNED_BYTE, data);
   }
 
   /** The grid every patch shares: x and y are vertex numbers and z marks the skirt that hides hairline gaps. */
@@ -208,5 +212,6 @@ export class Terrain {
     this.mesh.material.dispose();
     this.vertices.dispose();
     this.masks.dispose();
+    this.plots.dispose();
   }
 }

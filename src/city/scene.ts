@@ -1,16 +1,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Settlement } from "../sim/people";
+import { TOWN_FRAG, TOWN_VERT } from "./shaders";
 import type { Building, BuildingKind, TownPlan } from "./plan";
-
-export interface TownUniforms {
-  uYear: { value: number };
-  uSun: { value: THREE.Vector3 };
-  uSunColour: { value: THREE.Color };
-  uSkyColour: { value: THREE.Color };
-  /** 0 by day, 1 in the dark, when windows are lit. */
-  uNight: { value: number };
-}
 
 /** Metres above sea level at a point east (x) and north (y) of the site. */
 export type LocalHeight = (x: number, y: number) => number;
@@ -22,30 +14,54 @@ const ROOFS: Record<BuildingKind, readonly number[]> = {
 const WALLS = [0xe6dac0, 0xd9c7a3, 0xcbb48f, 0xded3c2, 0xc9a98a, 0xbfae94] as const;
 const FAR_FUTURE = 1e9;
 
-/** Builds a town in metres, with x east, y up and z south of its site. Everything is present at once; the year uniform decides what stands. */
-export function buildTown(town: Settlement, plan: TownPlan, ground: LocalHeight, shared: TownUniforms): THREE.Group {
-  const group = new THREE.Group(), material = townMaterial(shared), end = town.ended ?? FAR_FUTURE;
-  for (const kind of Object.keys(ROOFS) as BuildingKind[]) {
-    const lots = plan.buildings.filter((b) => b.kind === kind);
-    if (lots.length > 0) group.add(instances(shapeOf(kind), lots, ground, end, material));
-  }
+type Attributes = Record<string, { array: Float32Array<ArrayBuffer>; width: number }>;
+/** A town as plain arrays, ready to cross between threads: many copies of a few buildings, and one solid piece for the rest. */
+export interface TownShape { lots: { kind: BuildingKind; count: number; each: Attributes }[]; solid: Attributes | null }
+
+/** Shapes a town in metres, with x east, y up and z south of its site. Everything is present at once; the year on show decides what stands. */
+export function shapeTown(town: Settlement, plan: TownPlan, ground: LocalHeight): TownShape {
+  const end = town.ended ?? FAR_FUTURE;
+  const lots = (Object.keys(ROOFS) as BuildingKind[]).map((kind) => ({ kind, buildings: plan.buildings.filter((b) => b.kind === kind) })).filter((l) => l.buildings.length > 0)
+    .map(({ kind, buildings }) => ({ kind, count: buildings.length, each: describe(buildings, ground, end) }));
   const solids = [
     ...plan.streets.map((s) => ribbon(s.points, s.width, s.year, end, ground, 0.12, 0xb9a583)),
     ...plan.walls.flatMap((w) => wallParts(w.points, w.gates, w.year, ground)),
     ...plan.bridges.map((b) => bridge(b.from, b.to, b.width, b.year, ground)),
     ...plan.monuments.map((m) => monument(m.kind, m.size).rotateY(m.angle).translate(m.x, ground(m.x, m.y), -m.y)).map((g, i) => dated(g, plan.monuments[i]!.year, FAR_FUTURE)),
   ];
-  if (solids.length > 0) group.add(new THREE.Mesh(mergeGeometries(solids), townMaterial(shared, false)));
+  if (solids.length === 0) return { lots, solid: null };
+  const { attributes } = mergeGeometries(solids);
+  return { lots, solid: Object.fromEntries(Object.entries(attributes).map(([name, a]) => [name, { array: Float32Array.from(a.array), width: a.itemSize }])) };
+}
+
+export interface TownMaterials { building: THREE.ShaderMaterial; solid: THREE.ShaderMaterial }
+export const townMaterials = (uniforms: Record<string, THREE.IUniform>): TownMaterials => ({ building: townMaterial(uniforms, true), solid: townMaterial(uniforms, false) });
+
+/** Puts a shaped town together for drawing. */
+export function raiseTown({ lots, solid }: TownShape, materials: TownMaterials): THREE.Group {
+  const group = new THREE.Group();
+  for (const { kind, count, each } of lots) {
+    const shape = shapeOf(kind), g = new THREE.InstancedBufferGeometry();
+    for (const name of ["position", "normal", "roof"]) g.setAttribute(name, shape.getAttribute(name));
+    for (const [name, { array, width }] of Object.entries(each)) g.setAttribute(name, new THREE.InstancedBufferAttribute(array, width));
+    g.instanceCount = count;
+    group.add(new THREE.Mesh(g, materials.building));
+  }
+  if (solid) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, { array, width }] of Object.entries(solid)) g.setAttribute(name, new THREE.BufferAttribute(array, width));
+    group.add(new THREE.Mesh(g, materials.solid));
+  }
   for (const mesh of group.children) mesh.frustumCulled = false;
   return group;
 }
 
 export function disposeTown(group: THREE.Group): void {
-  for (const child of group.children as THREE.Mesh[]) { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
+  for (const child of group.children as THREE.Mesh[]) child.geometry.dispose();
 }
 
-function instances(shape: THREE.BufferGeometry, lots: Building[], ground: LocalHeight, end: number, material: THREE.Material): THREE.Mesh {
-  const n = lots.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), roof = new Float32Array(n * 3), wall = new Float32Array(n * 3), life = new Float32Array(n * 2);
+function describe(lots: Building[], ground: LocalHeight, end: number): Attributes {
+  const n = lots.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), roof = new Float32Array(n * 3), wall = new Float32Array(n * 3), life = new Float32Array(n * 2), cleared = new Float32Array(n);
   const colour = new THREE.Color();
   lots.forEach((b, i) => {
     place.set([b.x, ground(b.x, b.y), -b.y, b.angle], i * 4);
@@ -53,15 +69,9 @@ function instances(shape: THREE.BufferGeometry, lots: Building[], ground: LocalH
     colour.setHex(ROOFS[b.kind][Math.floor(b.shade * 97) % ROOFS[b.kind].length]!).multiplyScalar(0.85 + 0.3 * ((b.shade * 13) % 1)).toArray(roof, i * 3);
     colour.setHex(b.kind === "hut" ? 0x9c8460 : WALLS[Math.floor(b.shade * 53) % WALLS.length]!).toArray(wall, i * 3);
     life.set([b.year, end], i * 2);
+    cleared[i] = b.cleared ?? FAR_FUTURE;
   });
-  const g = new THREE.InstancedBufferGeometry();
-  g.index = shape.index;
-  for (const name of ["position", "normal", "roof"]) g.setAttribute(name, shape.getAttribute(name));
-  for (const [name, array, width] of [["aPlace", place, 4], ["aSize", size, 4], ["aRoof", roof, 3], ["aWall", wall, 3], ["aLife", life, 2]] as const) {
-    g.setAttribute(name, new THREE.InstancedBufferAttribute(array, width));
-  }
-  g.instanceCount = n;
-  return new THREE.Mesh(g, material);
+  return { aPlace: { array: place, width: 4 }, aSize: { array: size, width: 4 }, aRoof: { array: roof, width: 3 }, aWall: { array: wall, width: 3 }, aLife: { array: life, width: 2 }, aCleared: { array: cleared, width: 1 } };
 }
 
 /** Unit shapes: footprint 1 x 1, walls from 0 to 1, roof above. Walls continue below ground so that slopes never show a gap. */
@@ -97,8 +107,11 @@ function dated(g: THREE.BufferGeometry, year: number, end: number, hex?: number)
 }
 
 /** A flat strip laid over the ground along a path. */
-function ribbon(points: [number, number][], width: number, year: number, end: number, ground: LocalHeight, lift: number, hex: number): THREE.BufferGeometry {
-  const p: number[] = [], index: number[] = [];
+function ribbon(path: [number, number][], width: number, year: number, end: number, ground: LocalHeight, lift: number, hex: number): THREE.BufferGeometry {
+  const p: number[] = [], index: number[] = [], points = path.flatMap(([x, y], i): [number, number][] => {
+    const [bx, by] = path[i + 1] ?? [x, y], parts = Math.max(1, Math.min(8, Math.round(Math.hypot(bx - x, by - y) / 4)));
+    return i + 1 === path.length ? [[x, y]] : Array.from({ length: parts }, (_, k) => [x + ((bx - x) * k) / parts, y + ((by - y) * k) / parts]);
+  });
   points.forEach(([x, y], i) => {
     const [ax, ay] = points[Math.max(0, i - 1)]!, [bx, by] = points[Math.min(points.length - 1, i + 1)]!, l = Math.hypot(bx - ax, by - ay) || 1;
     const nx = (-(by - ay) / l) * (width / 2), ny = ((bx - ax) / l) * (width / 2);
@@ -161,65 +174,10 @@ function monument(kind: TownPlan["monuments"][number]["kind"], s: number): THREE
   return mergeGeometries(parts.map((g) => { const f = g.index ? g.toNonIndexed() : g; f.deleteAttribute("uv"); return f; }));
 }
 
-/** Lit by the shared sun and sky. Buildings rise out of the ground in their year and crumble once the town is deserted. */
-function townMaterial(shared: TownUniforms, instanced = true): THREE.ShaderMaterial {
+/** Lit by the same sun, sky and shadows as the land. Buildings rise out of the ground in their year and crumble once the town is deserted. */
+function townMaterial(uniforms: Record<string, THREE.IUniform>, instanced: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: shared as unknown as Record<string, THREE.IUniform>, defines: instanced ? { INSTANCED: "" } : {},
+    glslVersion: THREE.GLSL3, uniforms, defines: instanced ? { INSTANCED: "" } : {}, vertexShader: TOWN_VERT, fragmentShader: TOWN_FRAG,
     side: instanced ? THREE.FrontSide : THREE.DoubleSide, polygonOffset: !instanced, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
-    vertexShader: /* glsl */ `
-      #include <common>
-      #include <logdepthbuf_pars_vertex>
-      uniform float uYear;
-      attribute vec2 aLife;
-      attribute vec3 aWall;
-      #ifdef INSTANCED
-        attribute vec4 aPlace, aSize; attribute vec3 aRoof; attribute float roof;
-      #endif
-      varying vec3 vColour, vNormal, vLocal; varying float vRoof, vSeed, vSize;
-      void main() {
-        float built = clamp((uYear - aLife.x) / 12.0 + 0.001, 0.0, 1.0), decay = clamp((uYear - aLife.y) / 250.0, 0.0, 1.0);
-        vec3 p = position, n = normal;
-        vRoof = 0.0; vSeed = 0.0; vSize = 1.0; vColour = aWall; vLocal = position;
-        #ifdef INSTANCED
-          float standing = built * mix(1.0, 0.16 + 0.3 * fract(aSize.w * 37.0), decay);
-          vRoof = roof; vSeed = aSize.w; vSize = aSize.x;
-          vColour = mix(aWall, mix(aRoof, aWall, step(0.05, decay)), roof);
-          float flatRoof = mix(p.y, min(p.y, 1.0), smoothstep(0.0, 0.3, decay));
-          p = vec3(p.x * aSize.x, (flatRoof < 0.0 ? flatRoof * 3.0 : flatRoof * aSize.y * standing), p.z * aSize.z);
-          vLocal = vec3(position.x * aSize.x, p.y, position.z * aSize.z);
-          n = normalize(n / vec3(aSize.x, aSize.y, aSize.z));
-          float c = cos(aPlace.w), s = sin(aPlace.w);
-          p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aPlace.xyz;
-          n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
-        #endif
-        vNormal = n;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-        if (built <= 0.001 + 0.0005 || decay >= 1.0 && aLife.y < 0.0 && false) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        #include <logdepthbuf_vertex>
-      }`,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      #include <logdepthbuf_pars_fragment>
-      uniform vec3 uSun, uSunColour, uSkyColour; uniform float uNight;
-      varying vec3 vColour, vNormal, vLocal; varying float vRoof, vSeed, vSize;
-      void main() {
-        #include <logdepthbuf_fragment>
-        vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal), colour = vColour, glow = vec3(0.0);
-        #ifdef INSTANCED
-          float across = abs(vNormal.y) > 0.5 ? 0.0 : (abs(vLocal.x) > vSize * 0.495 ? vLocal.z : vLocal.x);
-          if (vRoof < 0.5) {
-            vec2 pane = vec2(across / 2.6 + 0.5, (vLocal.y - 0.5) / 2.9), id = floor(pane), f = fract(pane);
-            float window = step(0.36, f.x) * step(f.x, 0.64) * step(0.34, f.y) * step(f.y, 0.74) * step(0.0, vLocal.y - 0.4);
-            float lit = step(0.45, fract(sin(dot(id, vec2(12.9, 78.2)) + vSeed * 431.0) * 43758.5));
-            colour = mix(colour, vec3(0.13, 0.11, 0.1), window);
-            glow = vec3(1.0, 0.56, 0.2) * window * lit * uNight * 1.6;
-            colour *= 0.72 + 0.28 * smoothstep(0.0, 2.5, vLocal.y);
-          } else colour *= 0.9 + 0.1 * sin(vLocal.x * 9.0);
-        #endif
-        float sun = max(0.0, dot(n, uSun)), sky = 0.55 + 0.45 * n.y;
-        gl_FragColor = vec4(colour * (uSunColour * sun + uSkyColour * sky) + glow, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
   });
 }

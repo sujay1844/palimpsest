@@ -4,7 +4,7 @@ import { buildRelief, Relief } from "../src/render/relief";
 import { growPlanet } from "../src/sim/planet";
 
 const planet = growPlanet("palimpsest"), data = buildRelief(planet), relief = new Relief(planet.grid, data), { channels } = data, count = channels.level.length;
-const joined = (s: number) => channels.river[s] === channels.river[s + 1];
+const joined = (s: number) => channels.run[s] === channels.run[s + 1];
 const segments = Array.from({ length: count - 1 }, (_, s) => s).filter(joined);
 const at = (s: number) => [channels.point[s * 3]!, channels.point[s * 3 + 1]!, channels.point[s * 3 + 2]!] as const;
 
