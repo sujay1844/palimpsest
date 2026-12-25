@@ -237,8 +237,8 @@ export async function createView(canvas: HTMLCanvasElement, planet: Planet, reli
     walk(on: boolean) { rig.setWalking(on); },
     /** Lays one RGBA colour per grid cell over the land, fading out near the ground; null takes it away. */
     setOverlay(colours: Uint8Array | null, opacity = 0.7) { overlay.set(colours, opacity); },
-    /** Fells the trees within `metres` of a place, for a town to stand there. Returns a way to let them grow back. */
-    clear: (p: ArrayLike<number>, metres: number) => plants.clear(times(p, RADIUS + relief.heightAt(p[0]!, p[1]!, p[2]!)), metres),
+    /** Fells the trees within `metres` of a place, and pulls up the grass within `bare`, for a town to stand there. Returns a way to let them grow back. */
+    clear: (p: ArrayLike<number>, metres: number, bare = 0) => plants.clear(times(p, RADIUS + relief.heightAt(p[0]!, p[1]!, p[2]!)), metres, bare),
     /** Paints streets, fields, roads and lamplight as they were in a given year. */
     setYear(towns: readonly Settlement[], year: number) { census.take(towns, year); },
     pick, project, anchor, release,

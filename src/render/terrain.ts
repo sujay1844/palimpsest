@@ -1,5 +1,5 @@
 import {
-  DataArrayTexture, DynamicDrawUsage, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, RGFormat, RGBAFormat,
+  DataArrayTexture, DynamicDrawUsage, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, RGBAFormat,
   RGBAIntegerFormat, ShaderMaterial, Sphere, UnsignedByteType, UnsignedIntType, Uint32BufferAttribute, Float32BufferAttribute, Vector3, type Frustum, type WebGLRenderer,
 } from "three";
 import type { Crew } from "../worker/crew";
@@ -59,7 +59,7 @@ export class Terrain {
     this.masks = new DataArrayTexture(null, MASK, MASK, layers);
     Object.assign(this.masks, { format: RGBAFormat, type: UnsignedByteType, minFilter: LinearFilter, magFilter: LinearFilter });
     this.plots = new DataArrayTexture(null, PLOTS, PLOTS, layers);
-    Object.assign(this.plots, { format: RGFormat, type: UnsignedByteType, minFilter: NearestFilter, magFilter: NearestFilter, unpackAlignment: 1 });
+    Object.assign(this.plots, { format: RGBAFormat, type: UnsignedByteType, minFilter: NearestFilter, magFilter: NearestFilter, unpackAlignment: 1 });
     for (const t of [this.vertices, this.masks, this.plots]) {
       t.source.dataReady = false;
       t.needsUpdate = true;
@@ -156,7 +156,7 @@ export class Terrain {
     if (layer === undefined) return;
     this.upload(this.vertices, layer, data.vertices);
     this.upload(this.masks, layer, data.mask ?? this.blank);
-    this.upload(this.plots, layer, data.plots ?? this.blank.subarray(0, PLOTS * PLOTS * 2));
+    this.upload(this.plots, layer, data.plots ?? this.blank.subarray(0, PLOTS * PLOTS * 4));
     // The GPU has its copy now; keep only what the quadtree reads.
     this.nodes.set(key, { ...at, key, layer, data: { ...data, vertices: new Uint32Array(0), mask: null, plots: null }, seen: this.frame, splitAt: 0, splitFrame: -2 });
   }
@@ -176,7 +176,7 @@ export class Terrain {
     this.renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     this.renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     this.renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, words ? 4 : 1);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, words ? gl.RGBA_INTEGER : texture === this.plots ? gl.RG : gl.RGBA, words ? gl.UNSIGNED_INT : gl.UNSIGNED_BYTE, data);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, words ? gl.RGBA_INTEGER : gl.RGBA, words ? gl.UNSIGNED_INT : gl.UNSIGNED_BYTE, data);
   }
 
   /** The grid every patch shares: x and y are vertex numbers and z marks the skirt that hides hairline gaps. */

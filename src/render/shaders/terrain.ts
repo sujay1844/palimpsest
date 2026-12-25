@@ -146,7 +146,7 @@ void main() {
   vec4 lines = texture(uMasks, vec3(vMask, vLayer));
   float pixel = dist * uPixel / max(0.25, abs(dot(view, up))), glow = 0.0;
   Town town;
-  if (brim < -0.004 && townNear((vMask - 0.5 / ${MASK}.0) * ${MASK}.0 / ${MASK - 1}.0, vLayer, town)) {
+  if (brim < -0.004 && townNear((vMask - 0.5 / ${MASK}.0) * ${MASK}.0 / ${MASK - 1}.0, vLayer, up, town)) {
     vec3 away = up - town.site, east = normalize(vec3(town.site.z, 0.0, -town.site.x));
     vec2 q = vec2(dot(away, east), dot(away, cross(town.site, east))) * 1e6;
     float r = length(q), ragged = (near.g - 0.5) * 0.25 + (mid.b - 0.5) * 0.9 + (wide.g - 0.5) * 1.1;

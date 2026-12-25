@@ -33,7 +33,7 @@ test("each road leads from one of its towns to the other without a break", () =>
 test("the ground beneath a town knows its number, and roads carry their dates", () => {
   const town = biggest[0]!, face = faceOf(...town.site), [u, v] = toFace(face, ...town.site), n = 2 ** 9, spot = (w: number) => Math.floor(((w + 1) / 2) * n);
   const { mask, plots } = buildPatch(relief, works, { face, level: 9, i: spot(u), j: spot(v) }), inside = (w: number) => Math.floor((((w + 1) / 2) * n - spot(w)) * 64);
-  const k = (inside(v) * 64 + inside(u)) * 2;
+  const k = (inside(v) * 64 + inside(u)) * 4;
   expect(plots![k]! + plots![k + 1]! * 256 - 1).toBe(town.id);
   for (let t = 0; t < mask!.length; t += 4) if (mask![t + 1]! > 0) expect(mask![t + 2]).toBeGreaterThan(0);
 });

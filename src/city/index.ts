@@ -32,9 +32,10 @@ export function createTowns(view: View, towns: readonly Settlement[], cellOf: (p
   const show = (entry: Standing) => {
     const { town, group } = entry, people = town.population[turnOf(year)]!, begun = year >= town.founded, radius = Math.max(fieldsFor(people) * 0.92, begun ? radiusFor(people) : 0);
     if (group) group.visible = begun;
+    for (const part of group?.children ?? []) if (part.name) part.visible = metresApart(town.site, view.info.up) < radiusFor(people) + (part.name === "folk" ? 900 : 3500) && view.info.aboveGround < (part.name === "folk" ? 900 : 3500);
     if (Math.abs(radius - (entry.clearing?.radius ?? 0)) <= 0.12 * radius) return;
     entry.clearing?.undo();
-    entry.clearing = radius > 0 ? { radius, undo: view.clear(town.site, radius) } : null;
+    entry.clearing = radius > 0 ? { radius, undo: view.clear(town.site, radius, begun ? radiusFor(people) : 0) } : null;
   };
 
   const look = (info: CameraInfo) => {
@@ -54,7 +55,7 @@ export function createTowns(view: View, towns: readonly Settlement[], cellOf: (p
       waited = 0;
       look(info);
     },
-    dispose() { [...standing.keys()].forEach(drop); materials.building.dispose(); materials.solid.dispose(); },
+    dispose() { [...standing.keys()].forEach(drop); Object.values(materials).forEach((m) => m.dispose()); },
   });
   return {
     setYear(y: number) { year = y; view.uniforms.uYear.value = y; },

@@ -3,13 +3,18 @@ export const WORKS = /* glsl */ `
 uniform highp sampler2DArray uPlots; uniform highp sampler2D uTowns; uniform float uYearCode;
 const int TOWN_ROW = 128;
 struct Town { vec3 site; float streets, fields; };
-bool townNear(vec2 at, float layer, out Town t) {
-  vec2 id = floor(texture(uPlots, vec3(at, layer)).rg * 255.0 + 0.5);
+Town townOf(vec2 id) {
   int n = int(id.x + id.y * 256.0) - 1;
-  if (n < 0) return false;
+  if (n < 0) return Town(vec3(0.0, 1.0, 0.0), 0.0, 0.0);
   vec4 a = texelFetch(uTowns, ivec2((n % TOWN_ROW) * 2, n / TOWN_ROW), 0), b = texelFetch(uTowns, ivec2((n % TOWN_ROW) * 2 + 1, n / TOWN_ROW), 0);
-  t = Town(a.xyz, a.w, b.x);
-  return a.w > 0.0;
+  return Town(a.xyz, a.w, b.x);
+}
+/** Of the two towns nearest a spot, the living one with the better claim to it. */
+bool townNear(vec2 at, float layer, vec3 up, out Town t) {
+  vec4 id = floor(texture(uPlots, vec3(at, layer)) * 255.0 + 0.5);
+  t = townOf(id.xy); Town other = townOf(id.zw);
+  if (other.streets > 0.0 && distance(up, other.site) * t.fields < distance(up, t.site) * other.fields) t = other;
+  return t.streets > 0.0;
 }
 float chance(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 

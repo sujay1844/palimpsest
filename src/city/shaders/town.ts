@@ -1,6 +1,6 @@
-import { AIR, LIGHT } from "../render/shaders/atmosphere";
-import { OVERCAST } from "../render/shaders/plants";
-import { SHADOW } from "../render/shaders/shadow";
+import { AIR, LIGHT } from "../../render/shaders/atmosphere";
+import { OVERCAST } from "../../render/shaders/plants";
+import { SHADOW } from "../../render/shaders/shadow";
 
 export const TOWN_VERT = /* glsl */ `
 precision highp float; precision highp sampler3D;
@@ -15,6 +15,7 @@ in vec4 aPlace, aSize; in vec3 aRoof; in float roof; in vec2 aFate;
 #endif
 out vec3 vColour, vNormal, vLocal, vRel, vLight, vShade, vFace, vUp; out float vRoof, vSeed, vNight, vRuin;
 flat out vec3 vSize;
+const float CHIMNEY = 0.9;
 void main() {
   float built = clamp((uYear - aLife.x) / 12.0 + 0.001, 0.0, 1.0), decay = clamp((uYear - aLife.y) / 250.0, 0.0, 1.0);
   vec3 p = position, n = normal;
@@ -23,7 +24,8 @@ void main() {
     float standing = built * mix(1.0, 0.16 + 0.3 * fract(aSize.w * 37.0), decay);
     vRoof = roof; vSeed = aSize.w; vSize = aSize.xyz;
     vColour = mix(aWall, mix(aRoof, aWall, step(0.05, decay)), roof);
-    p.y = min(p.y, 1.0) + max(0.0, p.y - 1.0) * aFate.y * (roof > 0.5 ? 1.0 : step(0.3, fract(aSize.w * 23.0)));
+    if (roof > 0.5) p.y = min(p.y, 1.0) + max(0.0, p.y - 1.0) * aFate.y;
+    else if (p.y > 1.5) p.y = fract(aSize.w * 23.0) < 0.3 ? 1.0 : 1.0 + (p.y - 2.0) * aFate.y + CHIMNEY / aSize.y;
     float flatRoof = mix(p.y, min(p.y, 1.0), smoothstep(0.0, 0.3, decay));
     p = vec3(p.x * aSize.x, (flatRoof < 0.0 ? flatRoof * 3.0 : flatRoof * aSize.y * standing), p.z * aSize.z);
     vLocal = p;

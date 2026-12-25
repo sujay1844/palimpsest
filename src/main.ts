@@ -1,5 +1,6 @@
 import { createTowns } from "./city";
 import { createLights } from "./city/lights";
+import { createShips } from "./city/ships";
 import { createView } from "./render";
 import { createDeep } from "./render/deep";
 import { showGenesis } from "./render/genesis";
@@ -14,7 +15,7 @@ async function start(): Promise<void> {
   const genesis = showGenesis(document.querySelector<HTMLElement>("#genesis")!);
   watchDrift(seed).then(genesis.drift, console.error);
   const { world, relief, works } = await growInWorker(seed, genesis.progress), view = await createView(canvas, world, relief, works);
-  const { grid, history: { settlements } } = world, towns = createTowns(view, settlements, (p) => grid.nearest(p[0]!, p[1]!, p[2]!), works), lights = createLights(view, settlements), deep = createDeep(view, world.tectonics);
+  const { grid, history: { settlements } } = world, towns = createTowns(view, settlements, (p) => grid.nearest(p[0]!, p[1]!, p[2]!), works), lights = createLights(view, settlements), deep = createDeep(view, world.tectonics), ships = createShips(view, world);
   await genesis.finish();
   const store = startUi(root, canvas, view, world, etymologist(world));
   store.subscribe(({ year }, before) => {
@@ -24,6 +25,7 @@ async function start(): Promise<void> {
     view.setYear(settlements, year);
     towns.setYear(year);
     lights.setYear(year);
+    ships.setYear(year);
   });
   Object.assign(window, { __world: world, __towns: towns, __store: store });
 }

@@ -25,7 +25,7 @@ export class Vegetation {
   readonly group = new Group();
   private readonly tiles = new Map<string, Tile>();
   private readonly coming = new Set<string>();
-  private readonly clearings = new Set<{ spot: Vec; radius: number }>();
+  private readonly clearings = new Set<{ spot: Vec; radius: number; bare: number }>();
   private readonly shapes = KINDS.map((k) => ([0, 1, 2] as const).map((detail) => shapeOf(k, detail)));
   private readonly close: { mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>; buffer: InstancedInterleavedBuffer }[];
   private gathered: { at: Eye; tiles: number } | null = null;
@@ -63,16 +63,16 @@ export class Vegetation {
     this.tiles.forEach((tile) => tile.meshes.forEach(({ mesh }) => { mesh.visible = tile.shown; }));
   }
 
-  /** Keeps a disc of ground, in metres around a planet-space spot, free of trees. Returns a way to let them grow back. */
-  clear(spot: Vec, radius: number): () => void {
-    const clearing = { spot, radius }, replant = () => this.tiles.forEach((tile, key) => { if (tile.tier === 0 && length(along(tile.grove.centre, spot, -1)) < tile.grove.radius + radius) this.fell(key, tile); });
+  /** Keeps a disc of ground, in metres around a planet-space spot, free of trees, and a smaller one free of grass too. Returns a way to let them grow back. */
+  clear(spot: Vec, radius: number, bare: number): () => void {
+    const clearing = { spot, radius, bare }, replant = () => this.tiles.forEach((tile, key) => { if (length(along(tile.grove.centre, spot, -1)) < tile.grove.radius + (tile.tier === 0 ? radius : bare)) this.fell(key, tile); });
     this.clearings.add(clearing);
     replant();
     return () => { if (this.clearings.delete(clearing)) replant(); };
   }
 
-  private thin({ centre, radius, kinds }: Grove): Grove {
-    const near = [...this.clearings].filter((c) => length(along(centre, c.spot, -1)) < radius + c.radius).map((c) => ({ at: along(c.spot, centre, -1), radius: c.radius }));
+  private thin({ centre, radius, kinds }: Grove, tier: number): Grove {
+    const near = [...this.clearings].map((c) => ({ spot: c.spot, radius: tier === 0 ? c.radius : c.bare })).filter((c) => length(along(centre, c.spot, -1)) < radius + c.radius).map((c) => ({ at: along(c.spot, centre, -1), radius: c.radius }));
     if (near.length === 0) return { centre, radius, kinds };
     const stands = (d: Float32Array, i: number) => near.every(({ at, radius: r }) => Math.hypot(d[i]! - at[0], d[i + 1]! - at[1], d[i + 2]! - at[2]) > r * (0.85 + 0.3 * d[i + 4]!));
     return { centre, radius, kinds: kinds.map((d) => Float32Array.from(Array.from({ length: d.length / FLOATS_PER_TREE }, (_, k) => k * FLOATS_PER_TREE).filter((i) => stands(d, i)).flatMap((i) => [...d.subarray(i, i + FLOATS_PER_TREE)]))) };
@@ -155,7 +155,7 @@ export class Vegetation {
   }
 
   private raise(planted: Grove, t: number): Tile {
-    const grove = t === 0 ? this.thin(planted) : planted;
+    const grove = this.thin(planted, t);
     const meshes = grove.kinds.flatMap((data, kind) => {
       if (data.length === 0) return [];
       const geometry = instances(new InstancedInterleavedBuffer(data, FLOATS_PER_TREE));

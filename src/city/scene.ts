@@ -2,8 +2,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Biome } from "../sim/climate";
 import type { Settlement } from "../sim/people";
-import { TOWN_FRAG, TOWN_VERT } from "./shaders";
+import { figure, folkMaterial, gatherFolk, lightHearths, smokeMaterial, type Crowd } from "./life";
 import type { Bridge, Building, BuildingKind, TownPlan, Wall } from "./plan";
+import { TOWN_FRAG, TOWN_VERT } from "./shaders/town";
 
 /** Metres above sea level at a point east (x) and north (y) of the site. */
 export type LocalHeight = (x: number, y: number) => number;
@@ -25,9 +26,9 @@ const STYLE_OF: Partial<Record<Biome, keyof typeof STYLES>> = {
 };
 const FAR_FUTURE = 1e9;
 
-type Attributes = Record<string, { array: Float32Array<ArrayBuffer>; width: number }>;
+export type Attributes = Record<string, { array: Float32Array<ArrayBuffer>; width: number }>;
 /** A town as plain arrays, ready to cross between threads: many copies of a few buildings, and one solid piece for the rest. */
-export interface TownShape { lots: { kind: BuildingKind; count: number; each: Attributes }[]; solid: Attributes | null }
+export interface TownShape { lots: { kind: BuildingKind; count: number; each: Attributes }[]; solid: Attributes | null; folk: Crowd; smoke: Crowd }
 
 /** Shapes a town in metres, with x east, y up and z south of its site. Everything is present at once; the year on show decides what stands. */
 export function shapeTown(town: Settlement, plan: TownPlan, ground: LocalHeight, biome: Biome): TownShape {
@@ -40,24 +41,31 @@ export function shapeTown(town: Settlement, plan: TownPlan, ground: LocalHeight,
     ...plan.bridges.map((b) => bridge(b, end + 180, ground)),
     ...plan.monuments.map((m) => monument(m.kind, m.size).rotateY(m.angle).translate(m.x, ground(m.x, m.y), -m.y)).map((g, i) => dated(g, plan.monuments[i]!.year, FAR_FUTURE)),
   ];
-  if (solids.length === 0) return { lots, solid: null };
+  const folk = gatherFolk(plan.streets, Math.max(...town.population), end, ground, String(town.id)), smoke = lightHearths(plan.buildings, style.pitch, end, ground);
+  if (solids.length === 0) return { lots, solid: null, folk, smoke };
   const { attributes } = mergeGeometries(solids);
-  return { lots, solid: Object.fromEntries(Object.entries(attributes).map(([name, a]) => [name, { array: Float32Array.from(a.array), width: a.itemSize }])) };
+  return { lots, folk, smoke, solid: Object.fromEntries(Object.entries(attributes).map(([name, a]) => [name, { array: Float32Array.from(a.array), width: a.itemSize }])) };
 }
 
-export interface TownMaterials { building: THREE.ShaderMaterial; solid: THREE.ShaderMaterial }
-export const townMaterials = (uniforms: Record<string, THREE.IUniform>): TownMaterials => ({ building: townMaterial(uniforms, true), solid: townMaterial(uniforms, false) });
+export type TownMaterials = Record<"building" | "solid" | "folk" | "smoke", THREE.ShaderMaterial>;
+export const townMaterials = (uniforms: Record<string, THREE.IUniform>): TownMaterials => ({ building: townMaterial(uniforms, true), solid: townMaterial(uniforms, false), folk: folkMaterial(uniforms), smoke: smokeMaterial(uniforms) });
 
 /** Puts a shaped town together for drawing. */
-export function raiseTown({ lots, solid }: TownShape, materials: TownMaterials): THREE.Group {
+export function raiseTown({ lots, solid, folk, smoke }: TownShape, materials: TownMaterials): THREE.Group {
   const group = new THREE.Group();
-  for (const { kind, count, each } of lots) {
-    const shape = shapeOf(kind), g = new THREE.InstancedBufferGeometry();
-    for (const name of ["position", "normal", "roof"]) g.setAttribute(name, shape.getAttribute(name));
+  const many = (shape: THREE.BufferGeometry, { count, each }: Crowd, material: THREE.Material) => {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setIndex(shape.index);
+    for (const [name, a] of Object.entries(shape.attributes)) g.setAttribute(name, a);
     for (const [name, { array, width }] of Object.entries(each)) g.setAttribute(name, new THREE.InstancedBufferAttribute(array, width));
     g.instanceCount = count;
-    group.add(new THREE.Mesh(g, materials.building));
-  }
+    const mesh = new THREE.Mesh(g, material);
+    group.add(mesh);
+    return mesh;
+  };
+  for (const lot of lots) many(shapeOf(lot.kind), lot, materials.building);
+  many(figure(), folk, materials.folk).name = "folk";
+  many(new THREE.PlaneGeometry(2, 2), smoke, materials.smoke).name = "smoke";
   if (solid) {
     const g = new THREE.BufferGeometry();
     for (const [name, { array, width }] of Object.entries(solid)) g.setAttribute(name, new THREE.BufferAttribute(array, width));
@@ -96,7 +104,8 @@ function shapeOf(kind: BuildingKind): THREE.BufferGeometry {
     [o, 1, o], [o, 1, -o], [r, top, 0], [-o, 1, -o], [-o, 1, o], [-r, top, 0], [-o, 0.99, o], [-o, 0.99, -o], [o, 0.99, -o], [-o, 0.99, o], [o, 0.99, -o], [o, 0.99, o]].flat();
   const roof = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
   roof.computeVertexNormals();
-  const chimney = new THREE.BoxGeometry(0.06, 0.5, 0.075).translate(0.27, 1.45, 0.1);
+  // From inside the roof up to y = 2 + rise, which the shader sets a little above the ridge however tall the house.
+  const chimney = new THREE.BoxGeometry(0.06, 1 + rise, 0.075).translate(0.27, 1.5 + rise / 2, 0.1);
   return tag(kind === "hall" || kind === "warehouse" ? [[body, 0], [roof, 1]] : [[body, 0], [roof, 1], [chimney, 0]]);
 }
 

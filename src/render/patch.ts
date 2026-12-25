@@ -24,7 +24,7 @@ export interface PatchData {
   vertices: Uint32Array<ArrayBuffer>;
   /** RGBA: coverage by rivers and by roads, and when the road opened and closed. Null where there is neither. */
   mask: Uint8Array<ArrayBuffer> | null;
-  /** Low and high byte of the nearest town's number, or null in the wilds. */
+  /** RGBA: low and high byte of the numbers of the two nearest towns, or null in the wilds. */
   plots: Uint8Array<ArrayBuffer> | null;
 }
 
@@ -148,22 +148,22 @@ function paintLines(relief: Relief, works: Works, face: number, level: number, u
   return mask;
 }
 
-/** Number of the nearest town, plus one, at each spot of a patch; or null where no town was ever near. */
+/** Numbers of the two nearest towns, plus one, at each spot of a patch; or null where no town was ever near. Two, because the nearest may lie in ruins while the next still ploughs. */
 function findTowns({ grid }: Relief, { site, first, near }: Works, face: number, u0: number, v0: number, span: number): Uint8Array<ArrayBuffer> | null {
   if (site.length === 0) return null;
-  const plots = new Uint8Array(PLOTS * PLOTS * 2);
+  const plots = new Uint8Array(PLOTS * PLOTS * 4);
   let found = false, hint = -1;
-  for (let j = 0, k = 0; j < PLOTS; j++) for (let i = 0; i < PLOTS; i++, k += 2) {
+  for (let j = 0, k = 0; j < PLOTS; j++) for (let i = 0; i < PLOTS; i++, k += 4) {
     const [x, y, z] = onFace(face, u0 + ((i + 0.5) / PLOTS) * span, v0 + ((j + 0.5) / PLOTS) * span) as [number, number, number];
     hint = grid.nearest(x, y, z, hint);
-    let best = -1, most = -1;
+    let best = -1, most = -1, next = -1, more = -1;
     for (let n = first[hint]!; n < first[hint + 1]!; n++) {
       const t = near[n]!, d = x * site[t * 3]! + y * site[t * 3 + 1]! + z * site[t * 3 + 2]!;
-      if (d > most) { most = d; best = t; }
+      if (d > most) { more = most; next = best; most = d; best = t; } else if (d > more) { more = d; next = t; }
     }
     if (best < 0) continue;
     found = true;
-    plots[k] = (best + 1) & 255; plots[k + 1] = (best + 1) >> 8;
+    plots.set([(best + 1) & 255, (best + 1) >> 8, (next + 1) & 255, (next + 1) >> 8], k);
   }
   return found ? plots : null;
 }
