@@ -1,6 +1,7 @@
 :root { --ink: #12100d; --panel: rgba(20, 17, 13, .82); --line: rgba(214, 178, 112, .28); --gold: #d6b270; --text: #efe6d2; --dim: #b3a88f; --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
 .masthead, .search, .inspector, .timeline { position: fixed; z-index: 3; color: var(--text); font: 15px/1.45 var(--serif); }
 .masthead { top: 22px; left: 26px; pointer-events: none; text-shadow: 0 1px 8px #000; }
+.masthead::before { content: ""; position: absolute; z-index: -1; inset: -90px -130px -130px -90px; background: radial-gradient(closest-side, rgba(8, 7, 5, .62), transparent); }
 .masthead h1 { margin: 0; font-size: 30px; font-weight: 500; letter-spacing: .01em; }
 .seed { color: var(--dim); font-style: italic; pointer-events: auto; }
 .seed input { font: inherit; color: var(--text); background: none; border: 0; border-bottom: 1px dashed var(--line); padding: 0 2px; field-sizing: content; }

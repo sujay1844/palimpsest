@@ -141,7 +141,7 @@ void main() {
   float lie = 1.0 - smoothstep(0.2, 0.5, slope + (near.g - 0.5) * 0.12 * close);
   float lasting = smoothstep(5.5, 2.5, mean + swing + patchy * 5.0), passing = smoothstep(-5.0, -9.0, now + patchy * 6.0) * (1.0 - 0.55 * trees);
   float snow = max(lasting, passing) * mix(1.0, lie, 0.92);
-  albedo = mix(albedo, vec3(0.80, 0.84, 0.89) * (0.94 + 0.1 * near.r), snow);
+  albedo = mix(albedo, vec3(0.60, 0.645, 0.70) * (0.72 + 0.26 * wide.r + 0.2 * mid.g + 0.12 * near.r), snow);
 
   vec4 lines = texture(uMasks, vec3(vMask, vLayer));
   float pixel = dist * uPixel / max(0.25, abs(dot(view, up))), glow = 0.0;

@@ -46,6 +46,7 @@ export function startUi(root: HTMLElement, canvas: HTMLCanvasElement, view: View
     if (!p) return;
     const cell = world.grid.nearest(...p), town = atlas.townOf(cell, store.state.year);
     if (town) return store.set({ selected: { kind: "town", id: town.id } });
+    if (world.terrain.elevation[cell]! < 0) return store.set({ selected: null });
     const river = world.water.riverAt[cell]!, id = river >= 0 ? world.water.rivers[river]!.cause : world.terrain.cause[cell]!;
     store.set({ selected: { kind: "cause", id } });
   });
