@@ -97,7 +97,7 @@ export function grow(sim: Sim, t: Town): void {
   t.pop += t.pop * (crowding < 1 ? 0.16 * (1 - crowding) : -Math.min(0.35, 0.5 * (crowding - 1)));
   if (t.pop < 45) return abandon(sim, t);
   if (crowding < 0.72 || t.restless > sim.year || !sim.rng.chance(0.13)) return;
-  if (!colonise(sim, t)) t.restless = sim.year + 200;
+  if (!colonise(sim, t)) t.restless = sim.year + 600;
 }
 
 function colonise(sim: Sim, t: Town): boolean {

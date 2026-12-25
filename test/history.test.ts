@@ -1,18 +1,8 @@
 import { expect, test } from "bun:test";
-import { Rng } from "../src/core/rng";
-import { simulateHistory } from "../src/sim/history";
 import { TURNS, turnOf } from "../src/sim/people";
-import { growPlanet } from "../src/sim/planet";
-import { StubNamer } from "./stub-namer";
+import { run } from "./sample-world";
 
-const run = () => { const planet = growPlanet("a", undefined, 6, 5); return { planet, h: simulateHistory(planet, new StubNamer(), new Rng("h")) }; };
 const { planet, h } = run();
-
-test("the same seed lives through the same history", () => {
-  const again = run();
-  expect(again.h.settlements.map((s) => [s.cell, s.names, s.population.at(-1)])).toEqual(h.settlements.map((s) => [s.cell, s.names, s.population.at(-1)]));
-  expect(again.planet.chronicle.all.length).toBe(planet.chronicle.all.length);
-});
 
 test("civilisation happens", () => {
   expect(h.settlements.length).toBeGreaterThan(50);

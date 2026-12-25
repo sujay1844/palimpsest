@@ -67,7 +67,7 @@ export function planTown(town: Settlement, roads: number[], site: Site, seed: st
   const monuments = placeMonuments(town, rng.fork("monuments"), site, taken, reached);
   const harbour = findHarbour(town, site, radius);
   const buildings = placeBuildings(town, rng.fork("buildings"), streets, site, taken, yearAt, harbour);
-  return { radius, streets, bridges, buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, headings.length, site) };
+  return { radius, streets: streets.filter((s) => s.year < Infinity), bridges: bridges.filter((b) => b.year < Infinity), buildings, monuments, harbour, walls: raiseWalls(town, rng.fork("walls"), streets, headings.length, site) };
 }
 
 /** The far bank straight ahead, if the water is narrow enough to bridge. */
