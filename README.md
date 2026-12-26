@@ -39,6 +39,8 @@ Open <http://localhost:5199>. Any word grows its own world: `?seed=midwinter`, o
 
 ## How it works
 
+**[How the world works](docs/world.md)** explains the rules: plates, climate, why towns grow where they do, wars, plagues, and how names change.
+
 Everything is made from the seed by code. There are no image, model or data files, and the only library is three.js.
 
 | | |

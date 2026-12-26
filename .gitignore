@@ -3,3 +3,5 @@ dist
 .DS_Store
 out
 film/*.mp4
+.vercel
+.env*
