@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96" role="img" aria-label="Try now">
+  <rect width="360" height="96" rx="14" fill="#d6b270"/>
+  <text x="62" y="62" font-family="Iowan Old Style, Palatino, Georgia, serif" font-size="42" font-weight="600" textLength="164" lengthAdjust="spacingAndGlyphs" fill="#12100d">Try now</text>
+  <path d="M260 64 L292 32 M266 32 H292 V58" fill="none" stroke="#12100d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
