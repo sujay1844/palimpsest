@@ -73,6 +73,7 @@ button:focus-visible, input:focus-visible, .source:focus-visible { outline: 2px 
 .steps .go { padding: 7px 18px; color: var(--ink); background: var(--gold); border-radius: 3px; } .steps .go:hover { color: var(--ink); background: #e6c88d; }
 .replay { position: fixed; z-index: 3; top: 142px; left: 27px; color: var(--gold); font: italic 15px/1.4 var(--serif); text-shadow: 0 1px 6px #000; } .replay:hover { text-decoration: underline; text-underline-offset: 3px; }
 .tour.open + .replay, .results:not(:empty) ~ .replay { display: none; }
-.source { position: fixed; z-index: 3; top: 22px; right: 22px; display: grid; place-items: center; width: 36px; height: 36px; color: var(--dim); filter: drop-shadow(0 1px 4px #000); } .source:hover { color: var(--gold); }
+.source { position: fixed; z-index: 3; top: 22px; right: 26px; display: flex; align-items: center; gap: 7px; height: 36px; color: var(--dim); font: 14px var(--serif); text-decoration: none; filter: drop-shadow(0 1px 4px #000); } .source:hover { color: var(--gold); }
 @media (min-width: 761px) { .inspector.open + .source { visibility: hidden; } }
-@media (max-width: 760px) { .bar { flex-wrap: wrap; row-gap: 8px; } .rail { flex-basis: 100%; order: -1; } .tour { bottom: 142px; } .inspector { width: 100%; top: 38%; bottom: 132px; } .layers { display: none; } .search { width: calc(100% - 52px); } }
+@media (max-width: 760px) { .bar { flex-wrap: wrap; row-gap: 8px; } .rail { flex-basis: 100%; order: -1; } .timeline output { flex: 1; } .tour { bottom: 142px; } .inspector { width: 100%; top: 38%; bottom: 132px; } .layers { display: none; } .search { width: calc(100% - 52px); } }
+@media (max-width: 350px) { .masthead h1 { font-size: 26px; line-height: 43px; } .bar { column-gap: 12px; } .dials input { width: 56px; } }
