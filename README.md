@@ -2,9 +2,7 @@
 
 A living planet in the browser, grown from one word. Continents drift, mountains rise and wear down, rivers find the sea, and people spread, talk, trade, build and burn for six thousand years. Then you can fly from orbit to street level and ask any place **why**.
 
-<p align="center">
-  <a href="https://palimpsest-delta.vercel.app"><img src="docs/try.svg" alt="Try now" width="360"></a>
-</p>
+<a href="https://palimpsest-delta.vercel.app"><img src="docs/try.svg" alt="Try now" width="180"></a>
 
 https://github.com/user-attachments/assets/dd8a49d3-aa4a-4b01-b762-6c7fae33d699
 
