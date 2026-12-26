@@ -6,7 +6,7 @@ A living planet in the browser, grown from one word. Continents drift, mountains
   <a href="https://palimpsest-delta.vercel.app"><img src="docs/try.svg" alt="Try now" width="360"></a>
 </p>
 
-https://github.com/user-attachments/assets/1d7c9351-f4ed-45cc-b415-effe9f9e23eb
+https://github.com/user-attachments/assets/dd8a49d3-aa4a-4b01-b762-6c7fae33d699
 
 ![Realms from orbit, with the reasons beneath one town](docs/1.jpg)
 
